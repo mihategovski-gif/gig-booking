@@ -17,6 +17,7 @@
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.119.0",
+    "luxon": "^3.7.2",
     "next": "16.4.6",
     "next-intl": "^4.15.1",
     "pg": "^8.23.1",
@@ -28,6 +29,7 @@
     "@next/env": "^16.4.6",
     "@playwright/test": "^1.65.1",
     "@tailwindcss/turbopack": "4.3.3",
+    "@types/luxon": "^3.7.6",
     "@types/node": "^26.6.6",
     "@types/pg": "^8.23.1",
     "@types/react": "^19",

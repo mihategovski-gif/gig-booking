@@ -1,0 +1,50 @@
+// Shared domain types. These mirror the database tables in
+// supabase/migrations/0001_init.sql, in camelCase.
+
+/** Act identifier, for example "dj" or "piano" (acts.id). */
+export type ActId = string;
+
+/** The single settings row (plan section 4). */
+export interface Settings {
+  /** IANA zone, for example "Europe/Skopje". */
+  timezone: string;
+  /** Spacing between offered start times, in minutes (15, 30 or 60). */
+  slotStepMin: number;
+  /** Step between allowed gig lengths, in minutes (30 or 60). */
+  durationStepMin: number;
+  minHours: number;
+  maxHours: number;
+  /** Earliest bookable start, measured from now. */
+  minNoticeHours: number;
+  /** Latest bookable date, in days after today (artist's timezone). */
+  horizonDays: number;
+  pendingExpiryHours: number;
+  reviewLinkDays: number;
+  blockingCalendarIds: string[];
+  gigsCalendarId: string | null;
+  socialLinks: Record<string, string>;
+  serviceArea: string;
+}
+
+/** One row of bookable_hours. Times are local wall-clock "HH:MM" or "HH:MM:SS". */
+export interface BookableHours {
+  /** ISO weekday: 1 = Monday ... 7 = Sunday. */
+  weekday: number;
+  opensAt: string;
+  /** closesAt <= opensAt means the window runs past midnight into the next day. */
+  closesAt: string;
+  isClosed: boolean;
+}
+
+/** One row of acts. */
+export interface Act {
+  id: ActId;
+  nameMk: string;
+  nameEn: string;
+  descriptionMk: string;
+  descriptionEn: string;
+  setupMin: number;
+  teardownMin: number;
+  isActive: boolean;
+  sortOrder: number;
+}

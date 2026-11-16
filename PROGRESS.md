@@ -5,7 +5,7 @@ The agent ticks a milestone when its "done when" check passes. The owner adds th
 | # | Milestone | Agent done | Owner approved | Notes |
 | --- | --- | --- | --- | --- |
 | 1 | Scaffold: project, both languages, database connection | [x] 2026-11-16 | | `db:setup` created 9 tables, the admin user and the `gallery` bucket; a second run changed nothing. `/mk` and `/en` render (Playwright, desktop and phone). Owner to check: Supabase Table Editor, Authentication > Users, Storage; sign-ups turned off; `git status` does not list `.env.local` |
-| 2 | Availability function and unit tests | [ ] | | |
+| 2 | Availability function and unit tests | [x] 2026-11-16 | | `getFreeSlots` in `lib/availability.ts`, pure, no I/O. 26 unit tests in `tests/unit/availability.test.ts` cover every case in section 16, including clock changes on 2027-03-28 and 2027-10-31. Nothing for the owner to set up; to check, run `npm test` |
 | 3 | Calendar read and availability endpoints | [ ] | | |
 | 4 | Booking wizard UI | [ ] | | |
 | 5 | Booking creation, calendar event, emails | [ ] | | |
