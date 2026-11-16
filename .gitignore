@@ -1,0 +1,42 @@
+# Secrets: never commit
+.env
+.env.*
+!.env.example
+*service-account*.json
+*-credentials.json
+*.pem
+
+# Dependencies and build output
+node_modules/
+.next/
+out/
+dist/
+.netlify/
+
+# Tests
+coverage/
+playwright-report/
+test-results/
+
+# Logs
+*.log
+npm-debug.log*
+
+# Editors and operating system
+.idea/
+*.iml
+.vscode/
+.DS_Store
+Thumbs.db
+
+# Supabase local files
+supabase/.temp/
+supabase/.branches/
+
+# Next.js and TypeScript (merged from create-next-app)
+/build
+.vercel
+.pnp
+.pnp.*
+*.tsbuildinfo
+next-env.d.ts

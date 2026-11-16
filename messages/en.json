@@ -1,0 +1,17 @@
+{
+  "Metadata": {
+    "title": "[ARTIST NAME] · DJ and piano",
+    "description": "[ARTIST NAME]: DJ and pianist for weddings, private parties and events. Online booking coming soon."
+  },
+  "Header": {
+    "artistName": "[ARTIST NAME]",
+    "languageSwitch": "Language",
+    "switchTo": "Македонски"
+  },
+  "Home": {
+    "label": "Coming soon",
+    "headline": "DJ and piano. One artist.",
+    "intro": "[SHORT DESCRIPTION OF THE ARTIST AND THE ACTS.]",
+    "underConstruction": "The site is being built. Booking will be available soon."
+  }
+}
