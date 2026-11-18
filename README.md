@@ -82,6 +82,23 @@ To be written by the agent in milestone 13.
 
 Decisions the agent made that the plan does not cover. Newest first.
 
+- 2026-11-18, milestone 4:
+  - The booking page is `/mk/book` and `/en/book`. Its heading renders at once; the wizard streams in after the settings are read from the database on each request (no caching, so changes in admin show straight away). If the settings cannot be read, the page shows "Availability can't be loaded right now".
+  - The page receives only what the wizard needs: active acts and their names, allowed lengths, the first and last bookable date and the timezone (`PublicBookingConfig` in `lib/booking-wizard.ts`). No calendar IDs, buffers or busy times.
+  - `POST /api/bookings` is built in milestone 5 and the status page in milestone 7. Until then, sending the form on the real site shows "Your request could not be sent". The end-to-end test answers that one request itself and checks the data the page sends and the move to `/mk/booking/<code>`; dates and times in the test come from the real availability endpoint.
+  - The request body's checks are in `lib/booking-request.ts` (Zod), shared by the form now and the API in milestone 5. The email must look like a real address (stricter than the database's `a@b` check); guests are a whole number up to 100,000; length at most 24 hours. Limits on names, venue and notes match the database.
+  - With no `?acts=` parameter, no act is chosen and the calendar asks the visitor to choose one first. Unknown act names in `?acts=` are ignored.
+  - The length starts at the allowed value closest to 4 hours.
+  - Changing acts or length reads the month again, keeps the chosen date and clears the chosen time. The times for that date are read again; if none are left, the visitor is asked to choose another date.
+  - The calendar opens on the current month (artist's timezone) and can go forward to the month of the last bookable date. Free dates are buttons in the Tab order; unavailable dates are plain text, struck through, and not focusable. While the month is loading, dates are muted but not struck through.
+  - Month and weekday names come from the message files (`Calendar`), not from the browser. Some browsers have no Macedonian date names and printed English, which also made the server and browser output differ.
+  - On 409 the page goes back to the date and time panels, shows "That time was just taken", reads the month and times again and keeps the typed details.
+  - The status link returned by the server is followed only if it has the form `/mk/booking/<code>` or `/en/booking/<code>`.
+  - "Type of event" is a free text field with examples underneath.
+  - The consent checkbox links to `/[locale]/privacy` in a new tab, so the form is not lost. That page is built in milestone 7.
+  - The "Is your date not free? Ask anyway" link is left out until the enquiry form exists (milestone 10), so the page has no dead link.
+  - The placeholder home page got a "Check availability" button to the booking page, and the top bar became a shared component.
+
 - 2026-11-18, milestone 3:
   - Uses `@googleapis/calendar` instead of `googleapis`. It is the same Google client, published by Google, limited to the Calendar API: under 1 MB instead of 246 MB, which would nearly fill Netlify's 250 MB function size limit.
   - Added `zod` (input validation) and `server-only` (stops `lib/db.ts` and `lib/availability-data.ts` from ever being bundled for the browser). Vitest replaces `server-only` with an empty module.

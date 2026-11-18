@@ -1,0 +1,69 @@
+// Book page (plan section 9.2). The heading renders immediately; the wizard
+// streams in once settings are read, because they can change at any time.
+import type { Metadata } from "next";
+import { DateTime } from "luxon";
+import { hasLocale } from "next-intl";
+import { getTranslations, setRequestLocale } from "next-intl/server";
+import { notFound } from "next/navigation";
+import { connection } from "next/server";
+import { Suspense } from "react";
+import { BookingWizard } from "@/components/booking/booking-wizard";
+import { SiteHeader } from "@/components/site-header";
+import { routing, type Locale } from "@/i18n/routing";
+import { supabaseAvailabilityData } from "@/lib/availability-data";
+import { parseActsParam, toPublicBookingConfig, type PublicBookingConfig } from "@/lib/booking-wizard";
+
+export async function generateMetadata({ params }: PageProps<"/[locale]/book">): Promise<Metadata> {
+  const { locale } = await params;
+  if (!hasLocale(routing.locales, locale)) return {};
+  const t = await getTranslations({ locale, namespace: "Book" });
+  return { title: t("metaTitle"), description: t("metaDescription") };
+}
+
+export default async function BookPage({ params, searchParams }: PageProps<"/[locale]/book">) {
+  const { locale } = await params;
+  if (!hasLocale(routing.locales, locale)) notFound();
+  setRequestLocale(locale);
+  const t = await getTranslations("Book");
+
+  return (
+    <>
+      <SiteHeader locale={locale} path="/book" />
+      <main className="mx-auto w-full max-w-6xl flex-1 px-4 pt-10 sm:pt-14">
+        <p className="text-xs font-semibold uppercase tracking-[0.2em] text-accent">{t("label")}</p>
+        <h1 className="mt-3 font-display text-3xl leading-tight sm:text-5xl">{t("heading")}</h1>
+        <p className="mt-3 max-w-2xl text-text-secondary">{t("intro")}</p>
+        <Suspense fallback={<p className="mt-8 text-text-secondary">{t("loadingDates")}</p>}>
+          <WizardLoader locale={locale} searchParams={searchParams} />
+        </Suspense>
+      </main>
+    </>
+  );
+}
+
+async function WizardLoader({
+  locale,
+  searchParams,
+}: {
+  locale: Locale;
+  searchParams: PageProps<"/[locale]/book">["searchParams"];
+}) {
+  const sp = await searchParams;
+  await connection();
+  const t = await getTranslations({ locale, namespace: "Book" });
+
+  let config: PublicBookingConfig;
+  try {
+    config = toPublicBookingConfig(await supabaseAvailabilityData.loadConfig(), locale, DateTime.utc());
+  } catch (error) {
+    console.error(`book page: settings unavailable (${error instanceof Error ? error.message : "unknown error"})`);
+    return (
+      <p role="alert" className="mt-8 rounded-card border border-divider bg-surface p-6 text-text-secondary">
+        {t("loadError")}
+      </p>
+    );
+  }
+
+  const preselected = parseActsParam(sp.acts, config.acts.map((a) => a.id));
+  return <BookingWizard config={config} locale={locale} initialActs={preselected} />;
+}
