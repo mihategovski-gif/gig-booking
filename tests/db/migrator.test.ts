@@ -3,9 +3,10 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { checksumOf, migrate, migrationStatus, MigrationError } from "../../scripts/db/migrator";
-import { openTestDb, testDbAvailable, type TestDb } from "../helpers/test-db";
+import { openTestDb, testDbAvailable, testDbKind, type TestDb } from "../helpers/test-db";
 
-const REAL_INIT = path.join(process.cwd(), "supabase", "migrations", "0001_init.sql");
+const MIGRATIONS = path.join(process.cwd(), "supabase", "migrations");
+const REAL_INIT = path.join(MIGRATIONS, "0001_init.sql");
 const available = await testDbAvailable();
 
 describe.skipIf(!available)("migration runner", () => {
@@ -87,6 +88,33 @@ describe.skipIf(!available)("migration runner", () => {
     }
     expect((await t.db.query("select * from bookable_hours")).rows).toHaveLength(7);
     expect((await t.db.query<{ id: string }>("select id from acts order by id")).rows.map((r) => r.id)).toEqual(["dj", "piano"]);
+  });
+
+  it("applies 0002_api_role_grants.sql without the Supabase roles", async () => {
+    for (const f of ["0001_init.sql", "0002_api_role_grants.sql"]) {
+      await writeFile(path.join(dir, f), await readFile(path.join(MIGRATIONS, f), "utf8"));
+    }
+    const result = await migrate(t.db, dir, { schema: t.schema });
+    expect(result.applied).toEqual(["0001_init.sql", "0002_api_role_grants.sql"]);
+  });
+
+  // Creating roles is cluster-wide, so only on the throwaway in-memory database.
+  it.skipIf(testDbKind !== "pglite")("0002 lets service_role read and write, and gives anon and authenticated nothing", async () => {
+    await t.db.exec("create role service_role; create role anon; create role authenticated;");
+    await t.db.exec(await readFile(path.join(MIGRATIONS, "0001_init.sql"), "utf8"));
+    await t.db.exec("grant truncate, references, trigger on all tables in schema public to anon, authenticated");
+    await t.db.exec(await readFile(path.join(MIGRATIONS, "0002_api_role_grants.sql"), "utf8"));
+
+    const can = async (role: string, table: string, priv: string) =>
+      (await t.db.query<{ ok: boolean }>("select has_table_privilege($1, $2, $3) as ok", [role, table, priv])).rows[0].ok;
+    for (const table of ["settings", "bookings", "blocked_periods", "gallery_items"]) {
+      for (const priv of ["select", "insert", "update", "delete"]) expect(await can("service_role", table, priv), `${table} ${priv}`).toBe(true);
+      for (const role of ["anon", "authenticated"]) {
+        for (const priv of ["select", "insert", "update", "delete", "truncate"]) expect(await can(role, table, priv), `${role} ${table} ${priv}`).toBe(false);
+      }
+    }
+    expect(await can("service_role", "published_reviews", "select")).toBe(true);
+    expect(await can("service_role", "settings", "truncate")).toBe(false);
   });
 
   it("baselines a hand-applied schema without running 0001_init.sql again", async () => {

@@ -30,6 +30,8 @@ Stop the dev server with Ctrl+C.
 | `npm run db:setup` | Migrations, then the admin user for `ADMIN_EMAIL`, the public `gallery` bucket and a check of the seed data. Prints what it created and what already existed |
 | `npm run db:migrate` | Applies new files in `supabase/migrations/` only |
 | `npm run db:status` | Lists applied and pending migrations. Changes nothing |
+| `npm run calendar:set -- --blocking <id> --gigs <id>` | Stores the Google calendar IDs in settings (see "Google Calendar setup"). No arguments: shows them |
+| `npm run calendar:check` | Tests reading the blocking calendars and writing to the Gigs calendar; removes its test event |
 
 There is deliberately no reset or drop command. Schema changes go in a new file such as `supabase/migrations/0002_add_something.sql`; never edit an applied one.
 
@@ -39,7 +41,38 @@ One manual Supabase step: Authentication, turn off "Allow new users to sign up".
 
 ## Google Calendar setup
 
-To be written by the agent in milestone 3, from section 7.1 of the plan.
+The site reads the artist's busy times from Google Calendar and writes each request and gig to a separate "Gigs" calendar. It signs in as a Google Cloud service account, so there is no Google sign-in screen. `BUILD_GUIDE.md` covers creating the service account and putting its key in `.env.local`.
+
+**1. Share the calendars with the service account** (Google Calendar on a computer; the phone app cannot do this)
+
+The service account's address is `client_email` in its JSON key file (also `GOOGLE_SERVICE_ACCOUNT_EMAIL` in `.env.local`). It ends in `iam.gserviceaccount.com`.
+
+- **Blocking calendars** (the artist's own calendars whose busy times block bookings): Settings > click the calendar under "Settings for my calendars" > "Share with specific people or groups" > "+ Add people and groups" > the service account's address > **See only free/busy (hide details)** > Send. The site never sees event titles from these calendars and never writes to them.
+- **Gigs calendar** (a separate calendar the site writes to; create it with "Other calendars" > "+" > "Create new calendar" if it does not exist): same steps, permission **Make changes to events**.
+
+**2. Find each calendar's ID**: Settings > the calendar > "Integrate calendar" > "Calendar ID". The main calendar's ID is the Gmail address; other calendars look like `...@group.calendar.google.com`.
+
+**3. Store the IDs** (until the admin settings screen exists):
+
+```
+npm run calendar:set -- --blocking <blocking calendar ID> --gigs <Gigs calendar ID>
+```
+
+Several blocking calendars: `--blocking id1,id2`. Without arguments it shows the stored IDs. Running it again with the same IDs changes nothing.
+
+**4. Check the connection**:
+
+```
+npm run calendar:check
+```
+
+It confirms Google accepts the key, reads free/busy on each blocking calendar (read only), and on the Gigs calendar reads events, creates one test event 500 days ahead and deletes it straight away. For anything that fails it prints which sharing step to fix.
+
+**Only Busy events block.** All-day events (birthdays, holidays, "on tour") are usually created as **Free**. To block a whole day, open the event and set "Show as" to **Busy**.
+
+Events the artist types into the Gigs calendar by hand also block. Events the site created there do not, because their bookings already block.
+
+Free times are cached for 60 seconds, so a new calendar event removes the matching start times within a minute.
 
 ## Deployment
 
@@ -48,6 +81,21 @@ To be written by the agent in milestone 13.
 ## Decisions
 
 Decisions the agent made that the plan does not cover. Newest first.
+
+- 2026-11-18, milestone 3:
+  - Uses `@googleapis/calendar` instead of `googleapis`. It is the same Google client, published by Google, limited to the Calendar API: under 1 MB instead of 246 MB, which would nearly fill Netlify's 250 MB function size limit.
+  - Added `zod` (input validation) and `server-only` (stops `lib/db.ts` and `lib/availability-data.ts` from ever being bundled for the browser). Vitest replaces `server-only` with an empty module.
+  - New migration `0002_api_role_grants.sql`. This Supabase project grants no read or write rights on new tables to its API roles, so the server's secret key (`service_role`) got "permission denied". The migration grants `service_role` select, insert, update and delete on the nine tables and the two views, sets the same default for tables added later, and removes every right from `anon` and `authenticated` (the publishable key), which had only TRUNCATE, REFERENCES and TRIGGER. Row level security is unchanged. It skips roles that do not exist, so it also runs on the test database.
+  - The calendar IDs are stored with `npm run calendar:set`, which updates only the two calendar columns of the settings row. It refuses values that do not look like a calendar ID (an address with `@`) and refuses a Gigs calendar that is also a blocking calendar, so the site can never write to a blocking calendar.
+  - `npm run calendar:check` tests the connection. Its test event on the Gigs calendar is 500 days ahead at 04:00, 15 minutes long, marked Free and tagged `connectionTest`, and is deleted immediately.
+  - The calendar cache lives in the server's memory, per month: one read covers the month from the day before (minus the largest setup buffer) to two days after (plus the largest teardown buffer), so gigs past midnight and buffers on the month's edges are covered. The month view and the date view share it. Each server instance has its own cache. Failed reads are not cached. Bookings and blocked periods are read from the database on every request; only Google is cached.
+  - Availability returns 503 when the Gigs calendar is not set, as well as when any calendar or the database cannot be read. An empty list of blocking calendars is allowed.
+  - On the Gigs calendar, events marked Free and cancelled events do not block, matching the "only Busy blocks" rule for blocking calendars. All-day events run from local midnight to local midnight in the artist's timezone.
+  - `hours` must be between the minimum and maximum length and on a length step counted from the minimum (1, 1.5, 2, ... with the defaults). Acts must exist and be active. These checks use the stored settings and return 400 with field errors, like the Zod checks.
+  - Dates before today or beyond the booking horizon return no slots without asking Google.
+  - The availability responses carry `Cache-Control: no-store`, so browsers and the host never serve stale free times; the 60-second cache is on the server.
+  - The admin email and banner for lost calendar access (section 7.4) need the email and admin parts and come in milestones 5 and 6. For now the error kind is logged on the server (`permission`, `not_found`, `auth`, `not_configured`, `other`), without any calendar details.
+  - The "done when" check was run with a Busy event on the Gigs calendar, which counts as a hand-made event, never on the blocking calendar, which the agent does not write to. The blocking calendar is read through the same cached path; the artist can repeat the check there by hand.
 
 - 2026-11-16, milestone 2:
   - Added `luxon` and `@types/luxon`.

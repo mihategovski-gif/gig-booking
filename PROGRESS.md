@@ -6,7 +6,7 @@ The agent ticks a milestone when its "done when" check passes. The owner adds th
 | --- | --- | --- | --- | --- |
 | 1 | Scaffold: project, both languages, database connection | [x] 2026-11-16 | | `db:setup` created 9 tables, the admin user and the `gallery` bucket; a second run changed nothing. `/mk` and `/en` render (Playwright, desktop and phone). Owner to check: Supabase Table Editor, Authentication > Users, Storage; sign-ups turned off; `git status` does not list `.env.local` |
 | 2 | Availability function and unit tests | [x] 2026-11-16 | | `getFreeSlots` in `lib/availability.ts`, pure, no I/O. 26 unit tests in `tests/unit/availability.test.ts` cover every case in section 16, including clock changes on 2027-03-28 and 2027-10-31. Nothing for the owner to set up; to check, run `npm test` |
-| 3 | Calendar read and availability endpoints | [ ] | | |
+| 3 | Calendar read and availability endpoints | [x] 2026-11-18 | | `npm run calendar:check` passes: the blocking calendar (`leospaseski@gmail.com`) is readable as free/busy, and the Gigs calendar can be read and written (test event created and deleted). A Busy event added to the Gigs calendar removed the matching start times after 33 s (limit 60 s); the event was deleted. New migration `0002_api_role_grants.sql` (applied) gives the server key table access. Owner to check: add a Busy event to the artist's own calendar and see those times disappear from `/api/availability?date=...` within a minute, then delete it |
 | 4 | Booking wizard UI | [ ] | | |
 | 5 | Booking creation, calendar event, emails | [ ] | | |
 | 6 | Admin: login, requests, gigs, change time, settings | [ ] | | |
@@ -25,5 +25,5 @@ The agent ticks a milestone when its "done when" check passes. The owner adds th
 - [ ] Supabase project created, sign-ups turned off (tables, admin user and storage bucket are created by `npm run db:setup`)
 - [ ] Resend account and API key
 - [ ] `.env.local` created from `.env.example`, including `DATABASE_URL`
-- [ ] Google service account created and calendars shared (needed before milestone 3)
+- [x] Google service account created and calendars shared (needed before milestone 3; confirmed by `npm run calendar:check` on 2026-11-18)
 - [ ] Netlify account (needed before milestone 13)

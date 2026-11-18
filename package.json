@@ -13,16 +13,21 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:e2e": "playwright test",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "calendar:set": "tsx scripts/calendar/set-calendars.ts",
+    "calendar:check": "tsx scripts/calendar/check.ts"
   },
   "dependencies": {
+    "@googleapis/calendar": "^20.2.0",
     "@supabase/supabase-js": "^2.119.0",
     "luxon": "^3.7.2",
     "next": "16.4.6",
     "next-intl": "^4.15.1",
     "pg": "^8.23.1",
     "react": "19.3.0",
-    "react-dom": "19.3.0"
+    "react-dom": "19.3.0",
+    "server-only": "^0.0.1",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@electric-sql/pglite": "^0.5.16",
