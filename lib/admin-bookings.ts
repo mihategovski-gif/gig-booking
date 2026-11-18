@@ -1,0 +1,252 @@
+// Admin actions on bookings (plan sections 5, 7.3 and 8.2): accept, decline,
+// cancel, change time. Every dependency is injected so the integration tests
+// can use the test database, a fake calendar and a fake mailbox.
+//
+// The booking change comes first and is the only thing that can fail the
+// action. The Gigs calendar write and the client email follow; their failures
+// are logged and flagged (calendar_sync_failed), never reported as a failure.
+
+import { DateTime } from "luxon";
+import { blockRangeFor, buffersFor, type BookingStatus, type Interval } from "./availability";
+import type { AvailabilityConfig, AvailabilityService } from "./availability-service";
+import { createBookingEffects, type EffectsStore } from "./booking-effects";
+import type { StoredBookingDetails } from "./bookings";
+import { CalendarError, type CalendarWriter } from "./calendar";
+import type { EmailSender } from "./email";
+import { bookingAcceptedEmail, bookingCancelledEmail, bookingDeclinedEmail, timeChangedEmail } from "./email-templates";
+
+export type BookingSource = "web" | "manual";
+
+/** A booking with everything admin shows. */
+export interface AdminBooking extends StoredBookingDetails {
+  status: BookingStatus;
+  source: BookingSource;
+  blockRange: Interval;
+  createdAt: DateTime;
+  decidedAt: DateTime | null;
+  artistMessage: string | null;
+  calendarSyncFailed: boolean;
+}
+
+export type ChangeTimeDbResult =
+  | { result: "changed"; oldStart: DateTime; oldEnd: DateTime; expired: string[] }
+  | { result: "slot_taken"; clashCode: string | null; expired: string[] }
+  | { result: "not_accepted"; status: string }
+  | { result: "not_found" };
+
+export interface DecideInput {
+  to: "accepted" | "declined" | "cancelled";
+  /** Statuses the booking may have now; anything else leaves it unchanged. */
+  from: BookingStatus[];
+  message: string | null;
+  now: DateTime;
+  /** Accept only: the hold must not have lapsed and the gig must not have started. */
+  requireLiveHold: boolean;
+  /** Accept and decline set decided_at. */
+  setDecidedAt: boolean;
+}
+
+export interface AdminBookingStore extends EffectsStore {
+  list(statuses?: BookingStatus[]): Promise<AdminBooking[]>;
+  get(id: string): Promise<AdminBooking | null>;
+  /** One conditional UPDATE. Returns false when the booking did not meet the conditions. */
+  decide(id: string, input: DecideInput): Promise<boolean>;
+  /** change_booking_time (migration 0005): one transaction. */
+  changeTime(id: string, start: DateTime, end: DateTime, blockRange: Interval): Promise<ChangeTimeDbResult>;
+}
+
+export interface ConflictTime {
+  start: string;
+  end: string;
+}
+
+export type AdminActionResult =
+  | { ok: true; booking: AdminBooking }
+  | { ok: false; status: 400; error: "invalid_request"; fieldErrors: Record<string, string[]> }
+  | { ok: false; status: 404; error: "not_found" }
+  | { ok: false; status: 409; error: "not_pending" | "hold_lapsed" | "gig_started" | "not_active" | "not_accepted" }
+  | { ok: false; status: 409; error: "calendar_conflict"; conflicts: ConflictTime[] }
+  | { ok: false; status: 409; error: "slot_taken"; clashCode: string | null }
+  | { ok: false; status: 503; error: "calendar_unavailable" };
+
+export interface AdminBookingDeps {
+  store: AdminBookingStore;
+  availability: Pick<AvailabilityService, "freshConflicts">;
+  loadConfig(): Promise<AvailabilityConfig>;
+  calendar: CalendarWriter;
+  sendEmail: EmailSender;
+  appUrl: string;
+  now?: () => DateTime;
+  log?: (line: string) => void;
+}
+
+const iso = (dt: DateTime) => dt.toUTC().toISO({ suppressMilliseconds: true })!;
+
+function cleanMessage(message: string | null | undefined): string | null {
+  const text = message?.trim();
+  return text ? text : null;
+}
+
+export function createAdminBookingService(deps: AdminBookingDeps) {
+  const now = deps.now ?? (() => DateTime.utc());
+  const log = deps.log ?? ((line: string) => console.error(line));
+  const effects = createBookingEffects({ store: deps.store, calendar: deps.calendar, sendEmail: deps.sendEmail, appUrl: deps.appUrl, log });
+
+  /** Fresh calendar read for `range`; null when Google cannot be read. */
+  async function conflictsFor(range: Interval): Promise<ConflictTime[] | null> {
+    try {
+      const busy = await deps.availability.freshConflicts(range);
+      return busy.map((b) => ({ start: iso(b.start), end: iso(b.end) }));
+    } catch (error) {
+      if (error instanceof CalendarError) {
+        log(`admin: calendar unavailable (${error.kind})`);
+        return null;
+      }
+      throw error;
+    }
+  }
+
+  /** Why a pending booking cannot be accepted right now, or null. */
+  function acceptRefusal(b: AdminBooking, at: DateTime): "not_pending" | "hold_lapsed" | "gig_started" | null {
+    if (b.status !== "pending") return "not_pending";
+    if (b.expiresAt <= at) return "hold_lapsed";
+    if (b.start <= at) return "gig_started";
+    return null;
+  }
+
+  async function reload(id: string): Promise<AdminBooking> {
+    const b = await deps.store.get(id);
+    if (!b) throw new Error("Booking disappeared");
+    return b;
+  }
+
+  return {
+    list(statuses?: BookingStatus[]) {
+      return deps.store.list(statuses);
+    },
+
+    /**
+     * pending -> accepted. Refused unless the hold is live and the gig is in the
+     * future (section 5, edge case 2). Reads the calendars fresh; anything busy
+     * over the booking's block range returns calendar_conflict unless `force`
+     * (edge case 4). With `force` the calendar is not read at all.
+     */
+    async accept(id: string, input: { message?: string | null; force?: boolean }): Promise<AdminActionResult> {
+      const b = await deps.store.get(id);
+      if (!b) return { ok: false, status: 404, error: "not_found" };
+      const refusal = acceptRefusal(b, now());
+      if (refusal) return { ok: false, status: 409, error: refusal };
+
+      if (!input.force) {
+        const conflicts = await conflictsFor(b.blockRange);
+        if (conflicts === null) return { ok: false, status: 503, error: "calendar_unavailable" };
+        if (conflicts.length > 0) return { ok: false, status: 409, error: "calendar_conflict", conflicts };
+      }
+
+      const message = cleanMessage(input.message);
+      const at = now();
+      const done = await deps.store.decide(id, { to: "accepted", from: ["pending"], message, now: at, requireLiveHold: true, setDecidedAt: true });
+      if (!done) {
+        // Changed meanwhile (expired, declined, or the time passed).
+        const fresh = await deps.store.get(id);
+        if (!fresh) return { ok: false, status: 404, error: "not_found" };
+        return { ok: false, status: 409, error: acceptRefusal(fresh, at) ?? "not_pending" };
+      }
+
+      const config = await deps.loadConfig();
+      const accepted = await reload(id);
+      await Promise.all([
+        effects.writeEvent(accepted, config, true),
+        effects.email(
+          "client: accepted",
+          accepted.email,
+          bookingAcceptedEmail(accepted, effects.templateContext(config), message),
+          `booking-${id}-accepted`,
+        ),
+      ]);
+      return { ok: true, booking: await reload(id) };
+    },
+
+    /** pending -> declined: deletes the calendar event; the slot is free again. */
+    async decline(id: string, input: { message?: string | null }): Promise<AdminActionResult> {
+      return finish(id, "declined", ["pending"], "not_pending", input.message);
+    },
+
+    /** pending or accepted -> cancelled, also after the gig date (section 5). */
+    async cancel(id: string, input: { message?: string | null }): Promise<AdminActionResult> {
+      return finish(id, "cancelled", ["pending", "accepted"], "not_active", input.message);
+    },
+
+    /**
+     * Moves an accepted gig (edge case 7). The new block range uses the
+     * booking's acts' buffers. Calendars are read fresh; the database then
+     * checks other bookings and updates the times in one transaction. On any
+     * clash nothing changes. Not bound to bookable hours, notice or slot step:
+     * the artist agreed the new time with the client.
+     */
+    async changeTime(id: string, input: { start: string; hours: number }): Promise<AdminActionResult> {
+      const b = await deps.store.get(id);
+      if (!b) return { ok: false, status: 404, error: "not_found" };
+      if (b.status !== "accepted") return { ok: false, status: 409, error: "not_accepted" };
+
+      const start = DateTime.fromISO(input.start, { zone: "utc" });
+      const end = start.plus({ minutes: Math.round(input.hours * 60) });
+      if (start <= now()) {
+        return { ok: false, status: 400, error: "invalid_request", fieldErrors: { start: ["The new start must be in the future"] } };
+      }
+
+      const config = await deps.loadConfig();
+      const blockRange = blockRangeFor({ start, end }, buffersFor(b.actIds, config.acts));
+      const conflicts = await conflictsFor(blockRange);
+      if (conflicts === null) return { ok: false, status: 503, error: "calendar_unavailable" };
+      if (conflicts.length > 0) return { ok: false, status: 409, error: "calendar_conflict", conflicts };
+
+      const result = await deps.store.changeTime(id, start, end, blockRange);
+      if (result.result === "not_found") return { ok: false, status: 404, error: "not_found" };
+      if (result.result === "not_accepted") return { ok: false, status: 409, error: "not_accepted" };
+      const expiredWork = effects.handleExpired(result.expired, config);
+      if (result.result === "slot_taken") {
+        await expiredWork;
+        return { ok: false, status: 409, error: "slot_taken", clashCode: result.clashCode };
+      }
+
+      const moved = await reload(id);
+      await Promise.all([
+        effects.writeEvent(moved, config, true),
+        effects.email(
+          "client: time changed",
+          moved.email,
+          timeChangedEmail(moved, effects.templateContext(config), { start: result.oldStart, end: result.oldEnd }),
+          `booking-${id}-time-${start.toMillis()}-${end.toMillis()}`,
+        ),
+        expiredWork,
+      ]);
+      return { ok: true, booking: await reload(id) };
+    },
+  };
+
+  async function finish(
+    id: string,
+    to: "declined" | "cancelled",
+    from: BookingStatus[],
+    refusal: "not_pending" | "not_active",
+    rawMessage: string | null | undefined,
+  ): Promise<AdminActionResult> {
+    const b = await deps.store.get(id);
+    if (!b) return { ok: false, status: 404, error: "not_found" };
+    if (!from.includes(b.status)) return { ok: false, status: 409, error: refusal };
+
+    const message = cleanMessage(rawMessage);
+    const done = await deps.store.decide(id, { to, from, message, now: now(), requireLiveHold: false, setDecidedAt: to === "declined" });
+    if (!done) return { ok: false, status: 409, error: refusal };
+
+    const config = await deps.loadConfig();
+    const changed = await reload(id);
+    const ctx = effects.templateContext(config);
+    const content = to === "declined" ? bookingDeclinedEmail(changed, ctx, message) : bookingCancelledEmail(changed, ctx, message);
+    await Promise.all([effects.removeEvent(changed, config), effects.email(`client: ${to}`, changed.email, content, `booking-${id}-${to}`)]);
+    return { ok: true, booking: await reload(id) };
+  }
+}
+
+export type AdminBookingService = ReturnType<typeof createAdminBookingService>;

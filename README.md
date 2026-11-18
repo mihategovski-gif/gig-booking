@@ -23,7 +23,8 @@ Stop the dev server with Ctrl+C.
 | --- | --- |
 | `npm run dev` | Development server on port 3000 |
 | `npm test` | Unit and integration tests (Vitest). Never touch `DATABASE_URL` |
-| `npm run test:e2e` | End-to-end tests (Playwright) at desktop and phone width; starts the dev server itself. First time only: `npx playwright install chromium`. One test sends a **real** booking request (see "Emails" below); it deletes the booking and its calendar event at the end |
+| `npm run test:e2e` | End-to-end tests (Playwright) at desktop and phone width. Starts its own dev server on port 3100 that records emails in `.playwright/email-outbox.jsonl` instead of sending them, so **no real email is sent**. Two tests use the real database and Gigs calendar and delete what they create. First time only: `npx playwright install chromium` |
+| `npm run test:e2e:real-email` | The one test that sends **real** emails: a booking request and its acceptance, three emails to `ADMIN_EMAIL`. Run it only when you want to see them in your inbox |
 | `npm run lint` | ESLint |
 | `npm run typecheck` | TypeScript check |
 | `npm run build` | `db:migrate`, then the production build (the same command the host runs) |
@@ -33,13 +34,15 @@ Stop the dev server with Ctrl+C.
 | `npm run calendar:set -- --blocking <id> --gigs <id>` | Stores the Google calendar IDs in settings (see "Google Calendar setup"). No arguments: shows them |
 | `npm run calendar:check` | Tests reading the blocking calendars and writing to the Gigs calendar; removes its test event |
 | `npm run email:check` | Sends one test email to `ADMIN_EMAIL` through Resend and says whether it was accepted |
-| `npm run booking:delete -- <CODE>` | Deletes one test booking by its code, with its event on the Gigs calendar. For test requests only: a real request should be declined in admin (milestone 6), so the client is told |
+| `npm run booking:delete -- <CODE>` | Deletes one test booking by its code, with its event on the Gigs calendar. For test requests only: a real request should be declined or cancelled in admin, so the client is told |
 
 There is deliberately no reset or drop command. Schema changes go in a new file such as `supabase/migrations/0002_add_something.sql`; never edit an applied one.
 
 Integration tests use `TEST_DATABASE_URL` when it is set (each test in its own throwaway schema), otherwise an in-memory PostgreSQL (PGlite). They refuse to run if `TEST_DATABASE_URL` equals `DATABASE_URL`.
 
 One manual Supabase step: Authentication, turn off "Allow new users to sign up". `db:setup` reminds you each time.
+
+If port 3100 is busy (another test run still going), `npm run test:e2e` stops with an error instead of reusing that server.
 
 ## Google Calendar setup
 
@@ -54,13 +57,15 @@ The service account's address is `client_email` in its JSON key file (also `GOOG
 
 **2. Find each calendar's ID**: Settings > the calendar > "Integrate calendar" > "Calendar ID". The main calendar's ID is the Gmail address; other calendars look like `...@group.calendar.google.com`.
 
-**3. Store the IDs** (until the admin settings screen exists):
+**3. Store the IDs** in admin, Settings, "Google календари" (one blocking calendar per line). Or from the command line:
 
 ```
 npm run calendar:set -- --blocking <blocking calendar ID> --gigs <Gigs calendar ID>
 ```
 
-Several blocking calendars: `--blocking id1,id2`. Without arguments it shows the stored IDs. Running it again with the same IDs changes nothing.
+Several blocking calendars: `--blocking id1,id2`. Without arguments it shows the stored IDs. Running it again with the same IDs changes nothing. Both refuse a Gigs calendar that is also a blocking calendar.
+
+**If the site loses access** (a calendar is no longer shared, or was deleted), the public booking page says availability cannot be loaded, admin shows a red banner naming the calendar and the fix, and the artist gets one email about it per day while it lasts. The banner disappears by itself once the calendar can be read again.
 
 **4. Check the connection**:
 
@@ -85,7 +90,33 @@ Emails go out through Resend (`RESEND_API_KEY`, `EMAIL_FROM`). Until the artist'
 
 To send to everyone: Resend > Domains > Add domain, add the DNS records it shows, wait for "Verified", then set `EMAIL_FROM` to an address on that domain, for example `Bookings <bookings@your-domain.mk>`.
 
-`npm run test:e2e` includes one test with real requests: two browsers ask for the same time three months ahead at the same moment. One request becomes a pending booking with a "PENDING" event on the Gigs calendar; the other is told the time was just taken. The artist's and the client's email both go to `ADMIN_EMAIL`. After its checks the test deletes the booking and the event.
+**Emails in tests.** Unit and integration tests use a fake mailbox. `npm run test:e2e` starts its own dev server with `EMAIL_OUTBOX_FILE` set, which makes the site append each email (recipient, subject, text, HTML) to `.playwright/email-outbox.jsonl` instead of sending it; the tests read that file and check the content. A production build ignores `EMAIL_OUTBOX_FILE`, so it can never swallow real emails. Only `npm run test:e2e:real-email` sends real emails (three, to `ADMIN_EMAIL`), and only when you run it.
+
+Two end-to-end tests use the real database and Gigs calendar with made-up `example.com` clients: two browsers asking for the same time three months ahead at the same moment (milestone 5), and the artist accepting, declining, moving and cancelling requests four months ahead (milestone 6). Each deletes its bookings and calendar events at the end, also when a check fails.
+
+## Admin
+
+The admin area is at `/admin` (http://localhost:3000/admin locally). Only `ADMIN_EMAIL` can sign in, with a link sent by email; there is no password.
+
+1. Open `/admin/login`, enter `ADMIN_EMAIL`, press "Испрати линк за најава". The page always says a link is on its way "if this address has access", whatever address is typed: it never reveals which address is the admin's.
+2. Open the email from Supabase (subject "Your Magic Link" by default) **in the same browser** and click the link. It is valid for one hour; only the newest link works. At most one link per minute is sent.
+3. You land on Requests. Sign out with "Одјава" at the bottom of the menu. A session lasts at most 7 days.
+
+Sign-in emails are sent by Supabase (Authentication > Emails), not Resend. Supabase's built-in sender only delivers to the addresses of your Supabase organization's members and sends very few emails per hour; see "Sending sign-in emails with Resend" below to lift both limits.
+
+**Opening the link on another device** (for example requesting it on a laptop and opening the email on a phone): the standard link only works in the browser that asked for it. To make links work anywhere, in Supabase: Authentication > Emails > Templates > Magic link, replace `{{ .ConfirmationURL }}` in the message with `{{ .RedirectTo }}?token_hash={{ .TokenHash }}&type=magiclink` and save. The site accepts both forms.
+
+**Where links lead.** Supabase sends people back only to its "Site URL" (Authentication > URL Configuration), currently `http://localhost:3000`, or to addresses listed under "Redirect URLs". When the site goes live (milestone 13), set the Site URL to the live address and add `http://localhost:3000/**` to the Redirect URLs.
+
+### Sending sign-in emails with Resend
+
+1. Resend: verify your domain (Domains > Add domain, add the DNS records, wait for "Verified"). Without a verified domain Resend's SMTP also delivers only to the Resend account's own address.
+2. Resend: API Keys > Create API key, permission "Sending access". Copy it (`re_...`).
+3. Supabase: Authentication > Emails > SMTP Settings > Enable custom SMTP:
+   - Sender email: an address on the verified domain, for example `bookings@your-domain.mk`; sender name: the artist's name
+   - Host `smtp.resend.com`, port `465`, username `resend`, password: the API key from step 2
+4. Save. Then Authentication > Rate Limits: raise "Rate limit for sending emails" if needed (Supabase sets it to 30 per hour once custom SMTP is on).
+5. Test: request a link at `/admin/login`. If it does not arrive, Resend > Emails shows whether it was sent and why not.
 
 ## Deployment
 
@@ -94,6 +125,26 @@ To be written by the agent in milestone 13.
 ## Decisions
 
 Decisions the agent made that the plan does not cover. Newest first.
+
+- 2026-11-18, milestone 6:
+  - **Sign-in** uses Supabase Auth's REST endpoints directly (`lib/admin-auth.ts`), not `@supabase/ssr`, so the server controls every cookie. `POST /api/admin/login` always answers 200 `{ "ok": true }` with one httpOnly cookie holding a random PKCE verifier, built the same way for every address; for `ADMIN_EMAIL` only, the link is requested from Supabase after the response is sent (Next.js `after`), so neither the answer nor its timing shows whether the address matched. Malformed input (not an email) gets 400, which says nothing about the admin.
+  - The link lands on `/admin/auth/callback`. Supabase's standard link carries a code that only works with the verifier cookie, so it must be opened in the browser that asked for it; the callback also accepts the `token_hash` form, which works on any device after a one-line change to Supabase's email template (README, Admin). The end-to-end tests sign in with a `token_hash` link made by Supabase's admin API, which sends no email. A session for any other email is ended at once.
+  - **Sessions**: Supabase's access and refresh tokens in two httpOnly, SameSite=Lax cookies (Secure on https). The proxy refreshes the access token on `/admin` and `/api/admin` requests. Every admin page and route asks Supabase about the token (`/auth/v1/user`) and compares its email with `ADMIN_EMAIL`, so a forged, expired or signed-out token is refused (checked live: the old cookie gets 401 after sign-out). The 7 days run from the sign-in time Supabase keeps in the token (`amr`), not from the last refresh. Requests that change something must also come from the site itself (Origin header).
+  - Login limits (5 per IP per 15 minutes, one link per minute) and the 7-day session are named constants in `lib/admin-login.ts` and `lib/admin-auth.ts`, like the booking limit: they are not in section 4 or in the database. They are counted in each server instance's memory.
+  - `/api/admin/logout` also needs the session (401 otherwise, as every admin route); the Sign out button goes to the login page either way.
+  - **Admin is in Macedonian only**, like the artist's emails. Its texts are in `messages/mk.json` under `Admin`. Admin pages are `noindex` (meta tag and `X-Robots-Tag`).
+  - The sidebar lists only what exists: Requests (with the number of live pending requests), Gigs, Settings, the calendar status and Sign out. Blocked dates, Enquiries, Gallery and Reviews are added with their milestones, so there are no dead links. Gigs has no "Add gig" yet (milestone 9).
+  - **Requests page**: pending requests first (live holds, soonest expiry first, then lapsed ones), then the other website requests of the last 60 days, newest first. Accept is shown only while the hold is live. One optional message box serves both Accept and Decline.
+  - **Accept** checks the booking's whole block range (gig plus setup and pack-down) against a fresh read of the calendars and the blocked periods. The conflict dialog lists the busy times only. "Accept anyway" sends `force`, which skips the calendar read; when the calendar cannot be read at all, Accept answers 503 and the card says to try again.
+  - Accept rewrites the whole Gigs event from the booking (confirmed, title without `PENDING · `), and creates it again if the artist deleted it in Google.
+  - Decline and Cancel store the artist's message in `artist_message`, replacing an earlier one, so the status page (milestone 7) shows the latest. Cancel does not change `decided_at`. The API allows cancelling a pending request too; the screen offers Cancel on the Gigs page and Decline on Requests.
+  - **Change time** is for accepted gigs only and the new start must be in the future. Like a manual gig (section 19) it is not bound to bookable hours, notice, horizon or slot step: the artist agreed the time with the client. Length: 15 minutes to 24 hours in whole minutes. Buffers come from the booking's acts. A busy calendar time or blocked period answers 409 `calendar_conflict` (no override, as the plan says "409 if not free"); another booking answers 409 `slot_taken` with that booking's code. The database part is one function (`change_booking_time`, migration `0005`) that takes the same lock as booking creation and first expires lapsed holds (edge case 1).
+  - **Calendar access lost** (section 7.4, edge case 11): new table `calendar_status` (one row, migration `0005`). Every Google read (public availability, booking, Accept, Change time) reports to it. Only "permission" and "not found" count; network errors, Google outages and a wrong key do not, because re-sharing would not fix them. The database decides who sends the email, so several server instances failing at once send one; the next is possible 24 hours later. A good read clears the banner, but not the email timer, so a share that flickers still sends at most one email a day. The email and banner name the calendar, the cause, the service account and the permission to grant.
+  - **Settings** are saved in one transaction (`update_admin_settings`, migration `0005`) and clear the availability cache. Acts can be edited, switched off and reordered, not added or deleted (only DJ and Piano exist); at least one stays offered. Timezone is typed in and must be a real IANA zone. Social links with an empty address are dropped. The Gigs calendar may not be one of the blocking calendars (as in `calendar:set`).
+  - The Gigs page lists bookings whose calendar write failed. The hourly job that retries them is milestone 7.
+  - Calendar event and email work shared by booking creation and admin moved to `lib/booking-effects.ts`. Fonts moved to `app/fonts.ts`, shared by the public and admin layouts.
+  - **Emails in tests** (owner's request): end-to-end tests no longer send real emails. They start their own dev server on port 3100 (never reusing a running one) with `EMAIL_OUTBOX_FILE`, which makes `sendEmail` append each email to `.playwright/email-outbox.jsonl`; the tests check recipients, subjects and text there. Production builds ignore the variable. The live booking test of milestone 5 now uses `example.com` clients. `npm run test:e2e:real-email` runs the one test that sends real emails. Against a deployed site (`E2E_BASE_URL`) the two live tests are skipped for now, because there is no outbox there; to be settled in milestone 13.
+  - Edge case 5: the test covers cancelling after the gig date. Its second half (no review request) needs the scheduled job and reviews (milestones 7 and 8); the test already checks that no review request was recorded.
 
 - 2026-11-18, milestone 5:
   - Steps 4 and 5 of `POST /api/bookings` run in one database function, `create_booking_request` (migration `0003`). The server reaches the database only through the Supabase API, where a function is the way to run several statements in one transaction. It expires lapsed holds, inserts the booking and its acts, and turns an overlap (23P01) into "duplicate" or "slot taken". Only the server key may run it: the publishable key gets "permission denied" (checked against the real project).

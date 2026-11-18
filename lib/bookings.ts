@@ -17,18 +17,10 @@ import { DateTime } from "luxon";
 import { blockRangeFor, buffersFor, type Interval } from "./availability";
 import type { AvailabilityConfig, AvailabilityService } from "./availability-service";
 import type { BookingRequest } from "./booking-request";
-import { toCalendarError, type CalendarWriter } from "./calendar";
-import { describeEmailFailure, type EmailSender } from "./email";
-import {
-  adminBookingUrl,
-  bookingFormatter,
-  newRequestArtistEmail,
-  requestExpiredEmail,
-  requestReceivedEmail,
-  type BookingSummary,
-  type Locale,
-  type TemplateContext,
-} from "./email-templates";
+import { createBookingEffects } from "./booking-effects";
+import type { CalendarWriter } from "./calendar";
+import type { EmailSender } from "./email";
+import { newRequestArtistEmail, requestReceivedEmail, type BookingSummary, type Locale } from "./email-templates";
 import type { ActId } from "./types";
 
 // ---------------------------------------------------------------------------
@@ -141,6 +133,7 @@ export function createBookingService(deps: BookingServiceDeps) {
   const now = deps.now ?? (() => DateTime.utc());
   const newCode = deps.newCode ?? generateBookingCode;
   const log = deps.log ?? ((line: string) => console.error(line));
+  const effects = createBookingEffects({ store: deps.store, calendar: deps.calendar, sendEmail: deps.sendEmail, appUrl: deps.appUrl, log });
 
   /**
    * Whether `start` is still offered, from fresh calendar data. A gig belongs
@@ -157,89 +150,6 @@ export function createBookingService(deps: BookingServiceDeps) {
       if (slots.some((s) => DateTime.fromISO(s.start).toMillis() === start.toMillis())) return true;
     }
     return false;
-  }
-
-  function templateContext(config: AvailabilityConfig): TemplateContext {
-    return { appUrl: deps.appUrl, zone: config.settings.timezone, acts: config.acts };
-  }
-
-  /** Title and description of the Gigs calendar event, in Macedonian (the artist's language). */
-  function eventText(b: StoredBookingDetails, config: AvailabilityConfig) {
-    const f = bookingFormatter("mk", { zone: config.settings.timezone, acts: config.acts });
-    const lines = [
-      `${f.t("CalendarEvent.code")}: ${b.code}`,
-      `${f.t("CalendarEvent.clientName")}: ${b.clientName}`,
-      `${f.t("CalendarEvent.phone")}: ${b.phone ?? "–"}`,
-    ];
-    if (b.guests != null) lines.push(`${f.t("CalendarEvent.guests")}: ${b.guests}`);
-    if (b.notes) lines.push(`${f.t("CalendarEvent.notes")}:\n${b.notes}`);
-    lines.push("", `${f.t("CalendarEvent.admin")}: ${adminBookingUrl(deps.appUrl, b.code)}`);
-    return {
-      title: `${f.acts(b.actIds)} · ${b.eventType}`,
-      location: [b.venueName, b.venueAddress].filter(Boolean).join(", "),
-      description: lines.join("\n"),
-    };
-  }
-
-  async function createPendingEvent(b: StoredBookingDetails, config: AvailabilityConfig): Promise<void> {
-    const gigsId = config.settings.gigsCalendarId?.trim();
-    try {
-      if (!gigsId) throw new Error("Gigs calendar not set");
-      const eventId = await deps.calendar.createBookingEvent(gigsId, {
-        bookingId: b.id,
-        confirmed: false,
-        start: b.start,
-        end: b.end,
-        zone: config.settings.timezone,
-        ...eventText(b, config),
-      });
-      await deps.store.setCalendarEvent(b.id, eventId);
-    } catch (error) {
-      log(`booking ${b.code}: calendar event not created (${gigsId ? toCalendarError(error).kind : "not_configured"})`);
-      await deps.store.markCalendarSyncFailed(b.id).catch(() => log(`booking ${b.code}: could not flag calendar sync`));
-    }
-  }
-
-  async function email(purpose: string, to: string | null, content: { subject: string; text: string; html: string }, key: string) {
-    if (!to) return;
-    try {
-      await deps.sendEmail({ to, ...content, idempotencyKey: key });
-    } catch (error) {
-      log(describeEmailFailure(purpose, error));
-    }
-  }
-
-  /** Side effects of a hold that booking creation found lapsed: delete its event, tell the client. */
-  async function afterExpiry(b: StoredBookingDetails, config: AvailabilityConfig): Promise<void> {
-    const gigsId = config.settings.gigsCalendarId?.trim();
-    const work: Promise<void>[] = [
-      email("client: request expired", b.email, requestExpiredEmail(b, templateContext(config)), `booking-${b.id}-expired`),
-    ];
-    if (b.googleEventId) {
-      work.push(
-        (async () => {
-          try {
-            if (!gigsId) throw new Error("Gigs calendar not set");
-            await deps.calendar.deleteEvent(gigsId, b.googleEventId!);
-            await deps.store.setCalendarEvent(b.id, null);
-          } catch (error) {
-            log(`booking ${b.code}: calendar event not deleted after expiry (${gigsId ? toCalendarError(error).kind : "not_configured"})`);
-            await deps.store.markCalendarSyncFailed(b.id).catch(() => log(`booking ${b.code}: could not flag calendar sync`));
-          }
-        })(),
-      );
-    }
-    await Promise.all(work);
-  }
-
-  async function handleExpired(ids: string[], config: AvailabilityConfig): Promise<void> {
-    if (ids.length === 0) return;
-    try {
-      const expired = await deps.store.getBookings(ids);
-      await Promise.all(expired.map((b) => afterExpiry(b, config)));
-    } catch {
-      log(`bookings: could not finish ${ids.length} lapsed hold(s) (calendar event, email)`);
-    }
   }
 
   return {
@@ -292,7 +202,7 @@ export function createBookingService(deps: BookingServiceDeps) {
       const inserted = attempt;
       if (inserted.result === "code_taken") throw new Error("Could not find an unused booking code");
 
-      const expiredWork = handleExpired(inserted.expired, config);
+      const expiredWork = effects.handleExpired(inserted.expired, config);
 
       // 5. Overlap: the same request sent twice, or someone else was faster.
       if (inserted.result === "slot_taken") {
@@ -324,11 +234,11 @@ export function createBookingService(deps: BookingServiceDeps) {
         notes: row.notes,
         expiresAt: row.expiresAt,
       };
-      const ctx = templateContext(config);
+      const ctx = effects.templateContext(config);
       await Promise.all([
-        createPendingEvent(booking, config),
-        email("artist: new request", deps.adminEmail, newRequestArtistEmail(booking, ctx), `booking-${booking.id}-artist-new`),
-        email("client: request received", booking.email, requestReceivedEmail(booking, ctx), `booking-${booking.id}-client-received`),
+        effects.writeEvent(booking, config, false),
+        effects.email("artist: new request", deps.adminEmail, newRequestArtistEmail(booking, ctx), `booking-${booking.id}-artist-new`),
+        effects.email("client: request received", booking.email, requestReceivedEmail(booking, ctx), `booking-${booking.id}-client-received`),
         expiredWork,
       ]);
 

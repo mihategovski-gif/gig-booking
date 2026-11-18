@@ -4,12 +4,18 @@
 import path from "node:path";
 import { DateTime } from "luxon";
 import type { Interval } from "@/lib/availability";
+import { createAdminBookingService, type AdminBookingStore } from "@/lib/admin-bookings";
+import { updateSettingsArgs, type SettingsStore } from "@/lib/admin-settings";
 import { createAvailabilityService, type AvailabilityData, type StoredBooking } from "@/lib/availability-service";
+import { createCalendarHealth, type CalendarStatusStore } from "@/lib/calendar-health";
 import { createBookingService, type BookingStore } from "@/lib/bookings";
 import { BOOKING_ID_PROPERTY, CalendarError, type BookingEventInput, type CalendarReader, type CalendarWriter } from "@/lib/calendar";
 import {
   createBookingRequestArgs,
   mapActRow,
+  mapAdminBookingRow,
+  mapCalendarStatusRow,
+  parseChangeTimeResult,
   mapBookableHoursRow,
   mapBookingDetailsRow,
   mapSettingsRow,
@@ -24,6 +30,7 @@ export const GIGS_CALENDAR = "gigs@group.calendar.google.com";
 export const BLOCKING_CALENDAR = "artist@example.com";
 export const ADMIN_EMAIL = "artist@example.test";
 export const APP_URL = "https://booking.example.test";
+export const SERVICE_ACCOUNT = "booking-site@project.iam.gserviceaccount.com";
 
 const MIGRATIONS = path.join(process.cwd(), "supabase", "migrations");
 
@@ -100,6 +107,83 @@ export function sqlBookingStore(db: SqlClient): BookingStore {
   };
 }
 
+const ADMIN_SELECT = `select b.*, b.block_range::text as block_range,
+         coalesce((select array_agg(act_id order by act_id) from booking_acts where booking_id = b.id), '{}') as act_ids
+    from bookings b`;
+
+/** The admin store of lib/admin-data.ts, on the test database. */
+export function sqlAdminBookingStore(db: SqlClient): AdminBookingStore {
+  const base = sqlBookingStore(db);
+  const toBooking = (row: Record<string, unknown>) => mapAdminBookingRow(row, row.act_ids as string[]);
+  return {
+    getBookings: base.getBookings,
+    setCalendarEvent: base.setCalendarEvent,
+    markCalendarSyncFailed: base.markCalendarSyncFailed,
+    async list(statuses) {
+      const { rows } = statuses
+        ? await db.query<Record<string, unknown>>(`${ADMIN_SELECT} where b.status::text = any($1::text[]) order by b.starts_at`, [statuses])
+        : await db.query<Record<string, unknown>>(`${ADMIN_SELECT} order by b.starts_at`);
+      return rows.map(toBooking);
+    },
+    async get(id) {
+      const { rows } = await db.query<Record<string, unknown>>(`${ADMIN_SELECT} where b.id = $1`, [id]);
+      return rows[0] ? toBooking(rows[0]) : null;
+    },
+    async decide(id, input) {
+      const at = input.now.toUTC().toISO();
+      const { rows } = await db.query(
+        `update bookings
+            set status = $2::booking_status, artist_message = $3,
+                decided_at = case when $4 then $5::timestamptz else decided_at end
+          where id = $1 and status::text = any($6::text[])
+            and (not $7 or (expires_at > $5::timestamptz and starts_at > $5::timestamptz))
+          returning id`,
+        [id, input.to, input.message, input.setDecidedAt, at, input.from, input.requireLiveHold],
+      );
+      return rows.length === 1;
+    },
+    async changeTime(id, start, end, blockRange) {
+      const { rows } = await db.query<{ r: unknown }>("select change_booking_time($1, $2, $3, $4::tstzrange) as r", [
+        id,
+        start.toUTC().toISO(),
+        end.toUTC().toISO(),
+        `[${blockRange.start.toUTC().toISO()},${blockRange.end.toUTC().toISO()})`,
+      ]);
+      return parseChangeTimeResult(rows[0].r);
+    },
+  };
+}
+
+export function sqlCalendarStatusStore(db: SqlClient): CalendarStatusStore {
+  return {
+    async recordFailure(kind, calendarId, now) {
+      const { rows } = await db.query<{ send: boolean }>("select record_calendar_failure($1, $2, $3) as send", [kind, calendarId, now.toUTC().toISO()]);
+      return rows[0].send === true;
+    },
+    async recordOk(now) {
+      await db.query("select record_calendar_ok($1)", [now.toUTC().toISO()]);
+    },
+    async get() {
+      const { rows } = await db.query<Record<string, unknown>>("select * from calendar_status");
+      return mapCalendarStatusRow(rows[0]);
+    },
+  };
+}
+
+export function sqlSettingsStore(db: SqlClient, data: AvailabilityData): SettingsStore {
+  return {
+    load: () => data.loadConfig(),
+    async save(input) {
+      const a = updateSettingsArgs(input);
+      await db.query("select update_admin_settings($1::jsonb, $2::jsonb, $3::jsonb)", [
+        JSON.stringify(a.p_settings),
+        JSON.stringify(a.p_hours),
+        JSON.stringify(a.p_acts),
+      ]);
+    },
+  };
+}
+
 /** Google Calendar stand-in: hand-made busy events, plus the events the app writes. */
 export class FakeCalendar implements CalendarReader, CalendarWriter {
   blocking: Interval[] = [];
@@ -107,14 +191,19 @@ export class FakeCalendar implements CalendarReader, CalendarWriter {
   events = new Map<string, { calendarId: string; input: BookingEventInput }>();
   deleted: string[] = [];
   failWrites: CalendarError | null = null;
+  /** Makes every read fail, e.g. a revoked share (edge case 11). */
+  failReads: CalendarError | null = null;
+  updated: string[] = [];
   reads = 0;
   private next = 1;
 
   async blockingBusy(_ids: string[], range: Interval) {
     this.reads++;
+    if (this.failReads) throw this.failReads;
     return this.blocking.filter((b) => b.start < range.end && range.start < b.end);
   }
   async gigsHandMadeBusy(_id: string, range: Interval) {
+    if (this.failReads) throw this.failReads;
     // App-created events (bookingId property) never block; only hand-made ones do.
     return this.handMade.filter((b) => b.start < range.end && range.start < b.end);
   }
@@ -123,6 +212,12 @@ export class FakeCalendar implements CalendarReader, CalendarWriter {
     const id = `evt${this.next++}`;
     this.events.set(id, { calendarId, input });
     return id;
+  }
+  async updateBookingEvent(calendarId: string, eventId: string, input: BookingEventInput) {
+    if (this.failWrites) throw this.failWrites;
+    if (!this.events.has(eventId)) throw new CalendarError("Event not found", "not_found", calendarId);
+    this.events.set(eventId, { calendarId, input });
+    this.updated.push(eventId);
   }
   async deleteEvent(calendarId: string, eventId: string) {
     if (this.failWrites) throw this.failWrites;
@@ -146,18 +241,40 @@ export async function bookingEnv(t: TestDb, options: { now?: () => DateTime } = 
   const mailbox: EmailMessage[] = [];
   const logs: string[] = [];
   let failEmails = false;
-  const availability = createAvailabilityService({ data, calendar, now: options.now });
+  const sendEmail = async (message: EmailMessage) => {
+    if (failEmails) throw new Error("mail down");
+    mailbox.push(message);
+  };
+  const calendarStatus = sqlCalendarStatusStore(t.db);
+  const health = createCalendarHealth({
+    store: calendarStatus,
+    sendEmail,
+    adminEmail: ADMIN_EMAIL,
+    appUrl: APP_URL,
+    serviceAccountEmail: SERVICE_ACCOUNT,
+    now: options.now,
+    log: (line) => logs.push(line),
+  });
+  const availability = createAvailabilityService({ data, calendar, now: options.now, health });
   const service = createBookingService({
     availability,
     loadConfig: () => data.loadConfig(),
     store,
     calendar,
-    sendEmail: async (message) => {
-      if (failEmails) throw new Error("mail down");
-      mailbox.push(message);
-    },
+    sendEmail,
     appUrl: APP_URL,
     adminEmail: ADMIN_EMAIL,
+    now: options.now,
+    log: (line) => logs.push(line),
+  });
+  const adminStore = sqlAdminBookingStore(t.db);
+  const admin = createAdminBookingService({
+    store: adminStore,
+    availability,
+    loadConfig: () => data.loadConfig(),
+    calendar,
+    sendEmail,
+    appUrl: APP_URL,
     now: options.now,
     log: (line) => logs.push(line),
   });
@@ -171,6 +288,11 @@ export async function bookingEnv(t: TestDb, options: { now?: () => DateTime } = 
     logs,
     availability,
     service,
+    admin,
+    adminStore,
+    calendarStatus,
+    health,
+    settingsStore: sqlSettingsStore(t.db, data),
     failEmails(on: boolean) {
       failEmails = on;
     },

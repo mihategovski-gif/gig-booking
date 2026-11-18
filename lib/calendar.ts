@@ -265,6 +265,11 @@ export function bookingEventResource(input: BookingEventInput): calendar_v3.Sche
 export interface CalendarWriter {
   /** Creates the event and returns its Google event id. */
   createBookingEvent(calendarId: string, input: BookingEventInput): Promise<string>;
+  /**
+   * Rewrites an existing event from the booking (status, title, times, text).
+   * Throws CalendarError "not_found" when the event no longer exists.
+   */
+  updateBookingEvent(calendarId: string, eventId: string, input: BookingEventInput): Promise<void>;
   /** Deletes an event. An event that is already gone counts as deleted. */
   deleteEvent(calendarId: string, eventId: string): Promise<void>;
 }
@@ -282,6 +287,26 @@ export function googleCalendarWriter(api: calendar_v3.Calendar = calendarApi()):
         if (!res.data.id) throw new CalendarError("Google returned no event id", "other", calendarId);
         return res.data.id;
       } catch (error) {
+        throw toCalendarError(error, calendarId);
+      }
+    },
+
+    async updateBookingEvent(calendarId, eventId, input) {
+      try {
+        // Patch with every field the app owns. An event deleted in Google stays
+        // readable as "cancelled" for a while; setting its status brings it back.
+        await api.events.patch({
+          calendarId,
+          eventId,
+          requestBody: bookingEventResource(input),
+          sendUpdates: "none",
+          fields: "id",
+        });
+      } catch (error) {
+        const status = errorStatus(error);
+        if (status === 404 || status === 410) {
+          throw new CalendarError(`Event not found (calendar ${calendarId})`, "not_found", calendarId);
+        }
         throw toCalendarError(error, calendarId);
       }
     },

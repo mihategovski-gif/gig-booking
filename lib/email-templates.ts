@@ -233,3 +233,104 @@ export function requestExpiredEmail(b: BookingSummary, ctx: TemplateContext): Em
     { kind: "small", text: f.t("Emails.common.automatic") },
   ]);
 }
+
+/** Adds the artist's message, when there is one, as its own block. */
+function artistMessageBlocks(f: Formatter, key: string, message: string | null | undefined): Block[] {
+  const text = message?.trim();
+  return text ? [{ kind: "rows", rows: [[f.t(key), text]] }] : [];
+}
+
+/** Client: the artist accepted the request (plan section 10). */
+export function bookingAcceptedEmail(b: BookingSummary, ctx: TemplateContext, message: string | null): EmailContent {
+  const f = bookingFormatter(b.locale, ctx);
+  return render(b.locale, f.t("Emails.accepted.subject", { date: f.dateLong(b.start) }), [
+    { kind: "p", text: f.t("Emails.common.greeting", { name: b.clientName }) },
+    { kind: "p", text: f.t("Emails.accepted.intro"), strong: true },
+    { kind: "rows", rows: gigRows(f, b) },
+    ...artistMessageBlocks(f, "Emails.accepted.message", message),
+    { kind: "link", label: f.t("Emails.accepted.statusLink"), url: statusUrl(ctx.appUrl, b) },
+    { kind: "p", text: f.t("Emails.accepted.contact") },
+    { kind: "p", text: f.t("Emails.common.signature") },
+    { kind: "small", text: f.t("Emails.common.automatic") },
+  ]);
+}
+
+/** Client: the artist declined the request. */
+export function bookingDeclinedEmail(b: BookingSummary, ctx: TemplateContext, message: string | null): EmailContent {
+  const f = bookingFormatter(b.locale, ctx);
+  return render(b.locale, f.t("Emails.declined.subject", { date: f.dateLong(b.start) }), [
+    { kind: "p", text: f.t("Emails.common.greeting", { name: b.clientName }) },
+    { kind: "p", text: f.t("Emails.declined.intro") },
+    { kind: "rows", rows: gigRows(f, b) },
+    ...artistMessageBlocks(f, "Emails.declined.message", message),
+    { kind: "link", label: f.t("Emails.declined.bookAgain"), url: `${ctx.appUrl}/${b.locale}/book` },
+    { kind: "p", text: f.t("Emails.common.signature") },
+    { kind: "small", text: f.t("Emails.common.automatic") },
+  ]);
+}
+
+/** Client: the artist cancelled a pending or accepted booking. */
+export function bookingCancelledEmail(b: BookingSummary, ctx: TemplateContext, message: string | null): EmailContent {
+  const f = bookingFormatter(b.locale, ctx);
+  return render(b.locale, f.t("Emails.cancelled.subject", { date: f.dateLong(b.start) }), [
+    { kind: "p", text: f.t("Emails.common.greeting", { name: b.clientName }) },
+    { kind: "p", text: f.t("Emails.cancelled.intro"), strong: true },
+    { kind: "rows", rows: gigRows(f, b) },
+    ...artistMessageBlocks(f, "Emails.cancelled.message", message),
+    { kind: "p", text: f.t("Emails.cancelled.contact") },
+    { kind: "p", text: f.t("Emails.common.signature") },
+    { kind: "small", text: f.t("Emails.common.automatic") },
+  ]);
+}
+
+/** Client: the gig moved. Shows the old and the new time; `b` already has the new times. */
+export function timeChangedEmail(
+  b: BookingSummary,
+  ctx: TemplateContext,
+  previous: { start: DateTime; end: DateTime },
+): EmailContent {
+  const f = bookingFormatter(b.locale, ctx);
+  const when = (start: DateTime, end: DateTime) => `${f.dateLong(start)}, ${f.timeRange(start, end)}`;
+  return render(b.locale, f.t("Emails.timeChanged.subject", { date: f.dateLong(b.start) }), [
+    { kind: "p", text: f.t("Emails.common.greeting", { name: b.clientName }) },
+    { kind: "p", text: f.t("Emails.timeChanged.intro"), strong: true },
+    {
+      kind: "rows",
+      rows: [
+        [f.t("Emails.timeChanged.previous"), when(previous.start, previous.end)],
+        [f.t("Emails.timeChanged.new"), when(b.start, b.end)],
+      ],
+    },
+    { kind: "rows", rows: gigRows(f, b) },
+    { kind: "link", label: f.t("Emails.timeChanged.statusLink"), url: statusUrl(ctx.appUrl, b) },
+    { kind: "p", text: f.t("Emails.timeChanged.contact") },
+    { kind: "p", text: f.t("Emails.common.signature") },
+    { kind: "small", text: f.t("Emails.common.automatic") },
+  ]);
+}
+
+/**
+ * Artist (Macedonian): Google refused to read a calendar (plan sections 7.4
+ * and 10). Says which calendar, why, and how to share it again.
+ */
+export function calendarAccessLostEmail(input: {
+  appUrl: string;
+  kind: "permission" | "not_found";
+  calendarId: string | null;
+  /** Which permission to grant, when it is known which calendar failed. */
+  role: "blocking" | "gigs" | null;
+  serviceAccountEmail: string;
+}): EmailContent {
+  const t = createTranslator({ locale: "mk", messages: MESSAGES.mk });
+  const k = (key: string, values?: Record<string, string>) => t(`Emails.calendarAccessLost.${key}` as never, values as never) as string;
+  const permission = k(input.role === "blocking" ? "permissionBlocking" : input.role === "gigs" ? "permissionGigs" : "permissionUnknown");
+  return render("mk", k("subject"), [
+    { kind: "p", text: k("intro", { calendar: input.calendarId ?? "?" }), strong: true },
+    { kind: "p", text: k(input.kind === "permission" ? "reasonPermission" : "reasonNotFound") },
+    { kind: "p", text: k("effect") },
+    { kind: "p", text: k("howToFix") },
+    { kind: "p", text: k("steps", { serviceAccount: input.serviceAccountEmail || "?", permission }) },
+    { kind: "link", label: k("adminLink"), url: `${input.appUrl}/admin` },
+    { kind: "small", text: k("onceADay") },
+  ]);
+}

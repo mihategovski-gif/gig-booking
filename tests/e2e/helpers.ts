@@ -1,0 +1,83 @@
+// Shared helpers for the end-to-end tests that use the real site, database
+// and Gigs calendar.
+import { readFileSync } from "node:fs";
+import { expect, type Page } from "@playwright/test";
+import "../../scripts/db/env";
+import { adminDb } from "../../scripts/bookings/booking-tools";
+import { OUTBOX_FILE } from "./outbox-path";
+
+export const ADMIN_EMAIL = process.env.ADMIN_EMAIL?.trim() ?? "";
+/** Only `npm run test:e2e:real-email` sets this. */
+export const REAL_EMAIL = process.env.E2E_REAL_EMAIL === "1";
+/** Against a deployed site there is no outbox: tests that send email are skipped. */
+export const DEPLOYED = !!process.env.E2E_BASE_URL;
+
+// ---------------------------------------------------------------------------
+// Email outbox (the test server records emails instead of sending them)
+// ---------------------------------------------------------------------------
+
+export interface OutboxEmail {
+  at: string;
+  to: string;
+  subject: string;
+  text: string;
+  html: string;
+  idempotencyKey?: string;
+}
+
+export function readOutbox(since: string): OutboxEmail[] {
+  let raw = "";
+  try {
+    raw = readFileSync(OUTBOX_FILE, "utf8");
+  } catch {
+    return [];
+  }
+  return raw
+    .split("\n")
+    .filter(Boolean)
+    .map((line) => JSON.parse(line) as OutboxEmail)
+    .filter((m) => m.at >= since);
+}
+
+/** Waits until `filter` matches `count` emails recorded since `since` (emails are written just before a response). */
+export async function outboxEmails(since: string, filter: (m: OutboxEmail) => boolean, count: number): Promise<OutboxEmail[]> {
+  await expect.poll(() => readOutbox(since).filter(filter).length, { timeout: 15_000 }).toBe(count);
+  return readOutbox(since).filter(filter);
+}
+
+// ---------------------------------------------------------------------------
+// Admin sign-in without an email
+// ---------------------------------------------------------------------------
+
+/**
+ * Signs this page's browser in as the admin. Supabase's admin API makes a
+ * sign-in link for ADMIN_EMAIL without sending any email; the page opens it
+ * (the token-hash form of /admin/auth/callback), exactly as a link from a
+ * custom email template would be opened.
+ */
+export async function signInAsAdmin(page: Page): Promise<void> {
+  const { data, error } = await adminDb().auth.admin.generateLink({ type: "magiclink", email: ADMIN_EMAIL });
+  if (error || !data.properties?.hashed_token) throw new Error(`Could not make a sign-in link: ${error?.message ?? "no token"}`);
+  await page.goto(`/admin/auth/callback?token_hash=${encodeURIComponent(data.properties.hashed_token)}&type=magiclink`);
+  await expect(page).toHaveURL(/\/admin$/);
+}
+
+/** The first date (YYYY-MM-DD) in `month` with at least `minSlots` free starts, and its slots. */
+export async function freeDate(
+  request: Page["request"],
+  month: string,
+  query: { hours: number; acts: string },
+  minSlots: number,
+): Promise<{ date: string; slots: { start: string; end: string; label: string }[] }> {
+  const res = await request.get(`/api/availability?month=${month}&hours=${query.hours}&acts=${query.acts}`);
+  expect(res.status()).toBe(200);
+  const dates = Object.entries(((await res.json()) as { dates: Record<string, boolean> }).dates)
+    .filter(([, free]) => free)
+    .map(([d]) => d);
+  for (const date of dates) {
+    const r = await request.get(`/api/availability?date=${date}&hours=${query.hours}&acts=${query.acts}`);
+    const slots = ((await r.json()) as { slots: { start: string; end: string; label: string }[] }).slots;
+    if (slots.length >= minSlots) return { date, slots };
+  }
+  throw new Error(`No date in ${month} with ${minSlots} free starts`);
+}

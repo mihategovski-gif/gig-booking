@@ -17,7 +17,8 @@
     "calendar:set": "tsx scripts/calendar/set-calendars.ts",
     "calendar:check": "tsx scripts/calendar/check.ts",
     "email:check": "tsx scripts/email/check.ts",
-    "booking:delete": "tsx scripts/bookings/delete.ts"
+    "booking:delete": "tsx scripts/bookings/delete.ts",
+    "test:e2e:real-email": "playwright test --config playwright.real-email.config.ts"
   },
   "dependencies": {
     "@googleapis/calendar": "^20.2.0",

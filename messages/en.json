@@ -155,6 +155,33 @@
       "subject": "Your request has lapsed · {date}",
       "intro": "Your booking request has lapsed because the artist could not reply in time. The time is free again.",
       "bookAgain": "Book again"
+    },
+    "accepted": {
+      "subject": "Your booking is confirmed · {date}",
+      "intro": "Good news: the artist has accepted your request. Your booking is confirmed.",
+      "message": "Message from the artist",
+      "statusLink": "View your booking",
+      "contact": "If anything changes, reply to this message or call."
+    },
+    "declined": {
+      "subject": "Your request was not accepted · {date}",
+      "intro": "Unfortunately the artist cannot take this booking. The time is free again and nothing more is needed from you.",
+      "message": "Message from the artist",
+      "bookAgain": "Choose another date"
+    },
+    "cancelled": {
+      "subject": "Your booking was cancelled · {date}",
+      "intro": "The artist has cancelled the booking below.",
+      "message": "Message from the artist",
+      "contact": "If you have questions, reply to this message or call."
+    },
+    "timeChanged": {
+      "subject": "New time for your booking · {date}",
+      "intro": "The time of your booking has changed. Everything else stays the same.",
+      "previous": "Previous time",
+      "new": "New time",
+      "statusLink": "View your booking",
+      "contact": "If the new time does not suit you, reply to this message or call."
     }
   },
   "CalendarEvent": {

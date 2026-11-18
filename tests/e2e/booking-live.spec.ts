@@ -3,35 +3,37 @@
 // taken"; the database holds one pending booking; the pending event appears on
 // the Gigs calendar.
 //
-// This test uses the REAL site, database, Gigs calendar and email: one request
-// succeeds and sends two emails (artist and client), both to ADMIN_EMAIL, which
-// must be the Resend account's own address while the sending domain is not
-// verified (Resend's test mode also refuses "+tag" variants of it). So that the
-// two requests are from different clients and not one client pressing send
-// twice (edge case 8), browser B asks for the same date and start time but 30
-// minutes shorter; the two gigs overlap completely.
+// This test uses the REAL site, database and Gigs calendar. Emails are not
+// sent: the test server records them in the outbox, and the test checks that
+// the winner's client and the artist got one each and the other client none.
+// So that the two requests are from different clients and not one client
+// pressing send twice (edge case 8), browser B asks for the same date and
+// start time but 30 minutes shorter; the two gigs overlap completely.
 // Everything the test creates is deleted at the end, also when a check fails.
 // It never touches the blocking calendars.
 import { expect, test, devices, type Page } from "@playwright/test";
 import "../../scripts/db/env";
 import { adminDb, appEventsFor, deleteBookingByCode, findBooking, gigsCalendarId } from "../../scripts/bookings/booking-tools";
 import { calendarApi } from "../../lib/calendar";
+import { ADMIN_EMAIL, DEPLOYED, outboxEmails, readOutbox } from "./helpers";
 
 const MONTHS_AHEAD = 3; // far from the artist's near-term plans
 const TAKEN = { mk: "Тој термин штотуку беше зафатен. Изберете друг.", en: "That time was just taken. Please choose another." };
 const FAILED = { mk: "Барањето не можеше да се испрати.", en: "Your request could not be sent." };
 const TEST_NAME = "Automated test";
+const CLIENT = { A: "e2e-client-a@example.com", B: "e2e-client-b@example.com" };
 
-test.skip(!process.env.ADMIN_EMAIL?.trim(), "ADMIN_EMAIL is needed as the test client's address");
+test.skip(!ADMIN_EMAIL, "ADMIN_EMAIL is needed for the artist's email");
+test.skip(DEPLOYED, "Against a deployed site this would send real emails; see npm run test:e2e:real-email");
 test.setTimeout(180_000);
 
-/** Bookings this test made: created after it started, with its client names and the test address. */
+/** Bookings this test made: created after it started, with its client names and test addresses. */
 async function bookingsCreatedByThisTest(since: string) {
   const { data, error } = await adminDb()
     .from("bookings")
     .select("code, client_name")
     .gte("created_at", since)
-    .eq("email", process.env.ADMIN_EMAIL!.trim())
+    .in("email", [CLIENT.A, CLIENT.B])
     .like("client_name", `${TEST_NAME} %`);
   if (error) throw new Error(`Could not look up test bookings: ${error.message}`);
   return data ?? [];
@@ -82,7 +84,6 @@ function outcome(page: Page, locale: "mk" | "en"): Promise<{ code: string } | "t
 
 test("two browsers request the same slot at once: one booking, one 'just taken', a pending Gigs event", async ({ browser, request }, testInfo) => {
   test.skip(testInfo.project.name !== "desktop", "Books a real slot, so it runs once (desktop project), not per device");
-  const address = process.env.ADMIN_EMAIL!.trim();
   const startedAt = new Date(Date.now() - 5_000).toISOString();
   const codes: string[] = [];
 
@@ -102,7 +103,7 @@ test("two browsers request the same slot at once: one booking, one 'just taken',
     const start = (await slotA.getAttribute("data-start"))!;
     await slotA.click();
     await a.getByRole("button", { name: "Продолжи со вашите податоци" }).click();
-    await fillDetails(a, "mk", "A", address);
+    await fillDetails(a, "mk", "A", CLIENT.A);
 
     // Browser B (English, phone) picks the same date and time, 30 minutes shorter.
     const calB = await openMonth(b, "en");
@@ -114,7 +115,7 @@ test("two browsers request the same slot at once: one booking, one 'just taken',
     await expect(slotB).toBeVisible({ timeout: 30_000 });
     await slotB.click();
     await b.getByRole("button", { name: "Continue to your details" }).click();
-    await fillDetails(b, "en", "B", address);
+    await fillDetails(b, "en", "B", CLIENT.B);
 
     // Both press send at the same moment.
     const results = Promise.all([outcome(a, "mk"), outcome(b, "en")]);
@@ -156,6 +157,18 @@ test("two browsers request the same slot at once: one booking, one 'just taken',
     await expect(loser.page.getByRole("alert").filter({ hasText: TAKEN[loser.locale] })).toBeVisible();
     await expect(loser.page.getByTestId("slots").getByRole("button").first()).toBeVisible({ timeout: 30_000 });
     await expect(loser.page.locator(`[data-testid="slots"] button[data-start="${start}"]`)).toHaveCount(0);
+
+    // Emails, recorded instead of sent: the winner and the artist, nobody else.
+    const winnerAddress = winner.name === "A" ? CLIENT.A : CLIENT.B;
+    const loserAddress = winner.name === "A" ? CLIENT.B : CLIENT.A;
+    const [received] = await outboxEmails(startedAt, (m) => m.to === winnerAddress, 1);
+    expect(received.subject).toMatch(winner.name === "A" ? /^Вашето барање е примено · / : /^Your request has been received · /);
+    expect(received.text).toContain(code);
+    expect(received.text).toContain(`/booking/${code}`);
+    const [artist] = await outboxEmails(startedAt, (m) => m.to === ADMIN_EMAIL && m.text.includes(code), 1);
+    expect(artist.subject).toMatch(/^Ново барање: Пијано · /);
+    expect(artist.text).toContain(winnerAddress);
+    expect(readOutbox(startedAt).filter((m) => m.to === loserAddress)).toEqual([]);
 
     // And the public availability no longer offers it either.
     const after = await request.get(`/api/availability?date=${date}&hours=4&acts=piano`);

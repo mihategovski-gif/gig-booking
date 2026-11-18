@@ -10,8 +10,10 @@ import {
   type StoredBooking,
 } from "./availability-service";
 import { googleCalendarReader } from "./calendar";
+import { createCalendarHealth, type CalendarStatusStore } from "./calendar-health";
 import { db } from "./db";
-import { mapActRow, mapBookableHoursRow, mapSettingsRow, parseTstzRange } from "./db-mappers";
+import { mapActRow, mapBookableHoursRow, mapCalendarStatusRow, mapSettingsRow, parseTstzRange } from "./db-mappers";
+import { sendEmail } from "./email";
 
 function fail(what: string, error: { message: string } | null): never {
   throw new Error(`Could not read ${what}${error ? `: ${error.message}` : ""}`);
@@ -68,11 +70,47 @@ export const supabaseAvailabilityData: AvailabilityData = {
   },
 };
 
+/** calendar_status (migration 0005): the "calendar access lost" banner and email (section 7.4). */
+export const supabaseCalendarStatusStore: CalendarStatusStore = {
+  async recordFailure(kind, calendarId, now) {
+    const { data, error } = await db().rpc("record_calendar_failure", {
+      p_kind: kind,
+      p_calendar_id: calendarId,
+      p_now: now.toUTC().toISO(),
+    });
+    if (error) fail("calendar status", error);
+    return data === true;
+  },
+  async recordOk(now) {
+    const { error } = await db().rpc("record_calendar_ok", { p_now: now.toUTC().toISO() });
+    if (error) fail("calendar status", error);
+  },
+  async get() {
+    const { data, error } = await db().from("calendar_status").select("*").eq("id", true).maybeSingle();
+    if (error) fail("calendar status", error);
+    return mapCalendarStatusRow(data);
+  },
+};
+
+export function appUrl(): string {
+  return (process.env.APP_URL?.trim() || "http://localhost:3000").replace(/\/+$/, "");
+}
+
 // One service per server instance, so the 60-second calendar cache is shared
 // between requests that instance handles.
 let service: AvailabilityService | null = null;
 
 export function availabilityService(): AvailabilityService {
-  service ??= createAvailabilityService({ data: supabaseAvailabilityData, calendar: googleCalendarReader() });
+  service ??= createAvailabilityService({
+    data: supabaseAvailabilityData,
+    calendar: googleCalendarReader(),
+    health: createCalendarHealth({
+      store: supabaseCalendarStatusStore,
+      sendEmail: (message) => sendEmail(message),
+      adminEmail: process.env.ADMIN_EMAIL?.trim() || null,
+      appUrl: appUrl(),
+      serviceAccountEmail: process.env.GOOGLE_SERVICE_ACCOUNT_EMAIL?.trim() || "",
+    }),
+  });
   return service;
 }

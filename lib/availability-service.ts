@@ -6,7 +6,7 @@
 // provides the real ones.
 
 import { DateTime } from "luxon";
-import { bookingBusyIntervals, getFreeSlots, mergeIntervals, type BookingStatus, type Interval } from "./availability";
+import { bookingBusyIntervals, getFreeSlots, mergeIntervals, overlaps, type BookingStatus, type Interval } from "./availability";
 import { CalendarError, toCalendarError, type CalendarReader } from "./calendar";
 import { formatSlotLabel } from "./time";
 import type { Act, ActId, BookableHours, Settings } from "./types";
@@ -48,9 +48,20 @@ export interface SlotResult {
   label: string;
 }
 
+/**
+ * Told about every Google read (plan section 7.4): a permission or not-found
+ * failure emails the artist and shows the admin banner; a good read clears the
+ * banner. Must not throw.
+ */
+export interface CalendarHealth {
+  ok(): Promise<void>;
+  failed(error: CalendarError, settings: Settings): Promise<void>;
+}
+
 export interface AvailabilityServiceOptions {
   data: AvailabilityData;
   calendar: CalendarReader;
+  health?: CalendarHealth;
   /** Current time; injectable for tests. */
   now?: () => DateTime;
   cacheTtlMs?: number;
@@ -69,6 +80,29 @@ export function createAvailabilityService(options: AvailabilityServiceOptions) {
   // Calendar busy intervals per month, kept for `ttl`. Failures are never cached.
   const cache = new Map<string, { at: number; busy: Promise<Interval[]> }>();
 
+  /** Reads Google now: blocking calendars (free/busy) and hand-made Gigs events. */
+  async function readCalendars(range: Interval, settings: Settings): Promise<Interval[]> {
+    const gigsId = settings.gigsCalendarId?.trim();
+    if (!gigsId) {
+      throw new CalendarError("The Gigs calendar is not set in settings", "not_configured");
+    }
+    const blockingIds = settings.blockingCalendarIds.map((id) => id.trim()).filter(Boolean);
+    let busy: Interval[];
+    try {
+      const [blocking, gigs] = await Promise.all([
+        calendar.blockingBusy(blockingIds, range),
+        calendar.gigsHandMadeBusy(gigsId, range, settings.timezone),
+      ]);
+      busy = [...blocking, ...gigs];
+    } catch (error) {
+      const e = toCalendarError(error);
+      await options.health?.failed(e, settings).catch(() => {});
+      throw e;
+    }
+    await options.health?.ok().catch(() => {});
+    return busy;
+  }
+
   async function calendarBusy(month: string, range: Interval, settings: Settings, fresh: boolean): Promise<Interval[]> {
     const gigsId = settings.gigsCalendarId?.trim();
     if (!gigsId) {
@@ -83,17 +117,7 @@ export function createAvailabilityService(options: AvailabilityServiceOptions) {
     const hit = cache.get(key);
     if (!fresh && hit) return hit.busy;
 
-    const busy = (async () => {
-      try {
-        const [blocking, gigs] = await Promise.all([
-          calendar.blockingBusy(blockingIds, range),
-          calendar.gigsHandMadeBusy(gigsId, range, settings.timezone),
-        ]);
-        return [...blocking, ...gigs];
-      } catch (error) {
-        throw toCalendarError(error);
-      }
-    })();
+    const busy = readCalendars(range, settings);
 
     cache.set(key, { at: nowMs, busy });
     busy.catch(() => {
@@ -200,6 +224,18 @@ export function createAvailabilityService(options: AvailabilityServiceOptions) {
         label: formatSlotLabel(s, zone),
       }));
       return { date: input.date, slots };
+    },
+
+    /**
+     * Everything busy that overlaps `range`, read fresh from Google (no cache)
+     * plus blocked periods: the check on Accept and on Change time (sections 6.3
+     * and 8.2). Bookings are not included; the database's overlap constraint
+     * guards against those. Returns merged intervals.
+     */
+    async freshConflicts(range: Interval): Promise<Interval[]> {
+      const config = await data.loadConfig();
+      const [cal, blocks] = await Promise.all([readCalendars(range, config.settings), data.loadBlockedPeriods(range)]);
+      return mergeIntervals([...cal, ...blocks]).filter((i) => overlaps(i, range));
     },
 
     /** Drops all cached calendar reads (for example after a blocked period changes). */

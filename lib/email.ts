@@ -57,7 +57,30 @@ export function classifyResendError(status: number, body: { name?: unknown; mess
   return new EmailError(`Resend could not send the email (${name || "error"}, HTTP ${status})`, "other", status);
 }
 
+/**
+ * Test outbox: when EMAIL_OUTBOX_FILE is set and this is not a production
+ * build, emails are appended to that file (one JSON object per line) instead
+ * of being sent. The end-to-end tests start the dev server this way and read
+ * the file. A production build (next build / next start, the host) ignores
+ * the variable, so a stray setting can never swallow real emails.
+ */
+export function outboxFile(env: Record<string, string | undefined> = process.env): string | null {
+  const file = env.EMAIL_OUTBOX_FILE?.trim();
+  return file && env.NODE_ENV !== "production" ? file : null;
+}
+
+async function writeToOutbox(file: string, message: EmailMessage, from: string): Promise<void> {
+  const { appendFile, mkdir } = await import("node:fs/promises");
+  const { dirname } = await import("node:path");
+  await mkdir(dirname(file), { recursive: true });
+  const line = JSON.stringify({ at: new Date().toISOString(), from, ...message });
+  await appendFile(file, `${line}\n`, "utf8");
+}
+
 export async function sendEmail(message: EmailMessage, fetchImpl: typeof fetch = fetch): Promise<void> {
+  const outbox = outboxFile();
+  if (outbox) return writeToOutbox(outbox, message, process.env.EMAIL_FROM?.trim() || "");
+
   const key = process.env.RESEND_API_KEY?.trim();
   const from = process.env.EMAIL_FROM?.trim();
   if (!key || !from) throw new EmailError("RESEND_API_KEY or EMAIL_FROM is not set", "not_configured");

@@ -1,0 +1,92 @@
+// Display text for the admin screens (Macedonian, the artist's language).
+// Pure: the pages pass in the bookings, settings and the current time.
+
+import { DateTime } from "luxon";
+import { createTranslator } from "next-intl";
+import mk from "@/messages/mk.json";
+import { adminBookingJson, type AdminBookingJson } from "./admin-api";
+import type { AdminBooking } from "./admin-bookings";
+import { bookingFormatter } from "./email-templates";
+import type { Act } from "./types";
+
+export const adminT = createTranslator({ locale: "mk", messages: mk, namespace: "Admin" });
+
+/** "2 д 5 ч", "3 ч 20 мин", "45 мин". */
+export function formatDuration(ms: number): string {
+  const totalMinutes = Math.max(0, Math.floor(ms / 60_000));
+  const days = Math.floor(totalMinutes / 1440);
+  const hours = Math.floor((totalMinutes % 1440) / 60);
+  const minutes = totalMinutes % 60;
+  const parts: string[] = [];
+  if (days) parts.push(adminT("duration.days", { n: days }));
+  if (hours) parts.push(adminT("duration.hours", { n: hours }));
+  if (!days && (minutes || !hours)) parts.push(adminT("duration.minutes", { n: minutes }));
+  return parts.join(" ");
+}
+
+export interface BookingView extends AdminBookingJson {
+  dateLabel: string;
+  timeLabel: string;
+  lengthLabel: string;
+  actsLabel: string;
+  statusLabel: string;
+  receivedLabel: string;
+  /** Pending only: "истекува за 2 д 5 ч", or "рокот помина". */
+  expiryLabel: string | null;
+  holdLive: boolean;
+  /** Local date (YYYY-MM-DD), start time (HH:mm) and length in hours, for the Change time form. */
+  localDate: string;
+  localStart: string;
+  hours: number;
+}
+
+export function bookingView(b: AdminBooking, ctx: { zone: string; acts: Pick<Act, "id" | "nameMk" | "nameEn">[] }, now: DateTime): BookingView {
+  const f = bookingFormatter("mk", ctx);
+  const holdLive = b.status === "pending" && b.expiresAt > now;
+  const local = b.start.setZone(ctx.zone);
+  return {
+    ...adminBookingJson(b),
+    dateLabel: f.dateLong(b.start),
+    timeLabel: f.timeRange(b.start, b.end),
+    lengthLabel: f.hours(b.start, b.end),
+    actsLabel: f.acts(b.actIds),
+    statusLabel: adminT(`status.${b.status}`),
+    receivedLabel: f.dateAtTime(b.createdAt),
+    expiryLabel:
+      b.status !== "pending"
+        ? null
+        : holdLive
+          ? adminT("requests.expiresIn", { time: formatDuration(b.expiresAt.toMillis() - now.toMillis()) })
+          : adminT("requests.lapsed"),
+    holdLive,
+    localDate: local.toISODate()!,
+    localStart: local.toFormat("HH:mm"),
+    hours: Math.round((b.end.toMillis() - b.start.toMillis()) / 36_000) / 100,
+  };
+}
+
+/** Requests page: pending first (live holds by expiry, then lapsed), then the rest of the last 60 days, newest first. */
+export function splitRequests(bookings: AdminBooking[], now: DateTime) {
+  const pending = bookings
+    .filter((b) => b.status === "pending")
+    .sort((a, b) => {
+      const liveA = a.expiresAt > now ? 0 : 1;
+      const liveB = b.expiresAt > now ? 0 : 1;
+      return liveA - liveB || a.expiresAt.toMillis() - b.expiresAt.toMillis();
+    });
+  const since = now.minus({ days: 60 });
+  const others = bookings
+    .filter((b) => b.status !== "pending" && b.source === "web" && b.createdAt >= since)
+    .sort((a, b) => b.createdAt.toMillis() - a.createdAt.toMillis());
+  return { pending, others };
+}
+
+/** Gigs page: accepted bookings, upcoming (soonest first) and past (latest first). */
+export function splitGigs(bookings: AdminBooking[], now: DateTime) {
+  const accepted = bookings.filter((b) => b.status === "accepted");
+  return {
+    upcoming: accepted.filter((b) => b.end > now).sort((a, b) => a.start.toMillis() - b.start.toMillis()),
+    past: accepted.filter((b) => b.end <= now).sort((a, b) => b.start.toMillis() - a.start.toMillis()),
+    syncFailed: bookings.filter((b) => b.calendarSyncFailed),
+  };
+}

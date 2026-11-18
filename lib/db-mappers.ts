@@ -1,7 +1,9 @@
 // Database rows (snake_case, as returned by Supabase/PostgREST or pg) to the
 // camelCase domain types in lib/types.ts. Pure functions.
 import { DateTime } from "luxon";
-import type { Interval } from "./availability";
+import type { BookingStatus, Interval } from "./availability";
+import type { AdminBooking, ChangeTimeDbResult } from "./admin-bookings";
+import type { CalendarStatus } from "./calendar-health";
 import type { InsertResult, NewBookingRow, StoredBookingDetails } from "./bookings";
 import type { Act, BookableHours, Settings } from "./types";
 
@@ -135,4 +137,61 @@ export function parseInsertResult(value: unknown): InsertResult {
     default:
       throw new Error("Unexpected result from create_booking_request");
   }
+}
+
+/** A bookings row (with block_range as text and its act ids) to what admin shows. */
+export function mapAdminBookingRow(row: Row, actIds: string[]): AdminBooking {
+  const base = mapBookingDetailsRow(row, actIds);
+  const ts = (v: unknown) => {
+    const dt = v instanceof Date ? DateTime.fromJSDate(v) : DateTime.fromISO(String(v).replace(" ", "T"), { setZone: true });
+    if (!dt.isValid) throw new Error("Unexpected timestamp");
+    return dt.toUTC();
+  };
+  return {
+    ...base,
+    status: String(row.status) as BookingStatus,
+    source: row.source === "manual" ? "manual" : "web",
+    blockRange: parseTstzRange(String(row.block_range)),
+    createdAt: ts(row.created_at),
+    decidedAt: row.decided_at == null ? null : ts(row.decided_at),
+    artistMessage: row.artist_message == null ? null : String(row.artist_message),
+    calendarSyncFailed: Boolean(row.calendar_sync_failed),
+  };
+}
+
+/** Columns admin reads, for Supabase selects. */
+export const ADMIN_BOOKING_COLUMNS =
+  "id, code, source, status, locale, starts_at, ends_at, block_range, expires_at, event_type, venue_name, venue_address, " +
+  "client_name, email, phone, guests, notes, artist_message, decided_at, google_event_id, calendar_sync_failed, created_at";
+
+/** The jsonb returned by change_booking_time (migration 0005). */
+export function parseChangeTimeResult(value: unknown): ChangeTimeDbResult {
+  const v = (typeof value === "string" ? JSON.parse(value) : value) as Record<string, unknown> | null;
+  const expired = Array.isArray(v?.expired) ? v.expired.map(String) : [];
+  const ts = (x: unknown) => DateTime.fromISO(String(x).replace(" ", "T"), { setZone: true }).toUTC();
+  switch (v?.result) {
+    case "changed":
+      return { result: "changed", oldStart: ts(v.old_starts_at), oldEnd: ts(v.old_ends_at), expired };
+    case "slot_taken":
+      return { result: "slot_taken", clashCode: v.clash_code == null ? null : String(v.clash_code), expired };
+    case "not_accepted":
+      return { result: "not_accepted", status: String(v.status) };
+    case "not_found":
+      return { result: "not_found" };
+    default:
+      throw new Error("Unexpected result from change_booking_time");
+  }
+}
+
+/** The single calendar_status row (migration 0005). */
+export function mapCalendarStatusRow(row: Row | null | undefined): CalendarStatus {
+  const ts = (v: unknown) =>
+    v == null ? null : (v instanceof Date ? DateTime.fromJSDate(v) : DateTime.fromISO(String(v).replace(" ", "T"), { setZone: true })).toUTC();
+  const kind = row?.failure_kind;
+  return {
+    failureKind: kind === "permission" || kind === "not_found" ? kind : null,
+    calendarId: row?.failure_calendar_id == null ? null : String(row.failure_calendar_id),
+    failingSince: ts(row?.failing_since),
+    lastFailureAt: ts(row?.last_failure_at),
+  };
 }
