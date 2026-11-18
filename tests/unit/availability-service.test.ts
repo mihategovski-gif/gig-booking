@@ -125,6 +125,16 @@ describe("dateSlots", () => {
     expect(starts(slots)).toContain("23:30");
   });
 
+  it("a 4-hour DJ + piano gig uses the larger buffers (90 min setup, 60 min pack-down) around a busy hour", async () => {
+    calendar.gigs = [{ start: local("2027-06-12T20:00"), end: local("2027-06-12T21:00") }];
+    const { slots } = await service.dateSlots({ date: DATE, hours: 4, acts: ["dj", "piano"] });
+    // Start S is blocked when [S - 90 min, S + 4 h + 60 min) touches 20:00-21:00,
+    // that is from 15:30 to 22:00. 22:00 is also the last start that ends by 02:00.
+    expect(starts(slots)).toEqual([
+      "10:00", "10:30", "11:00", "11:30", "12:00", "12:30", "13:00", "13:30", "14:00", "14:30", "15:00",
+    ]);
+  });
+
   it("pending and accepted bookings and blocked periods block; lapsed pending does not", async () => {
     const block = (from: string, to: string) => ({ start: local(from), end: local(to) });
     data.bookings = [
