@@ -23,7 +23,7 @@ Stop the dev server with Ctrl+C.
 | --- | --- |
 | `npm run dev` | Development server on port 3000 |
 | `npm test` | Unit and integration tests (Vitest). Never touch `DATABASE_URL` |
-| `npm run test:e2e` | End-to-end tests (Playwright) at desktop and phone width; starts the dev server itself. First time only: `npx playwright install chromium` |
+| `npm run test:e2e` | End-to-end tests (Playwright) at desktop and phone width; starts the dev server itself. First time only: `npx playwright install chromium`. One test sends a **real** booking request (see "Emails" below); it deletes the booking and its calendar event at the end |
 | `npm run lint` | ESLint |
 | `npm run typecheck` | TypeScript check |
 | `npm run build` | `db:migrate`, then the production build (the same command the host runs) |
@@ -32,6 +32,8 @@ Stop the dev server with Ctrl+C.
 | `npm run db:status` | Lists applied and pending migrations. Changes nothing |
 | `npm run calendar:set -- --blocking <id> --gigs <id>` | Stores the Google calendar IDs in settings (see "Google Calendar setup"). No arguments: shows them |
 | `npm run calendar:check` | Tests reading the blocking calendars and writing to the Gigs calendar; removes its test event |
+| `npm run email:check` | Sends one test email to `ADMIN_EMAIL` through Resend and says whether it was accepted |
+| `npm run booking:delete -- <CODE>` | Deletes one test booking by its code, with its event on the Gigs calendar. For test requests only: a real request should be declined in admin (milestone 6), so the client is told |
 
 There is deliberately no reset or drop command. Schema changes go in a new file such as `supabase/migrations/0002_add_something.sql`; never edit an applied one.
 
@@ -74,6 +76,17 @@ Events the artist types into the Gigs calendar by hand also block. Events the si
 
 Free times are cached for 60 seconds, so a new calendar event removes the matching start times within a minute.
 
+## Emails
+
+Emails go out through Resend (`RESEND_API_KEY`, `EMAIL_FROM`). Until the artist's domain is verified in Resend, `EMAIL_FROM` is Resend's test sender (`...@resend.dev`), and Resend then delivers **only to the address of the Resend account itself**. Every other address is refused, including `+tag` variants of it. While testing:
+
+- `ADMIN_EMAIL` should be the Resend account's address, or the artist's "new request" emails are not delivered. `npm run email:check` tells you.
+- A client email to any other address is not delivered. The booking itself still goes through; the server log says `email (client: request received): not delivered`.
+
+To send to everyone: Resend > Domains > Add domain, add the DNS records it shows, wait for "Verified", then set `EMAIL_FROM` to an address on that domain, for example `Bookings <bookings@your-domain.mk>`.
+
+`npm run test:e2e` includes one test with real requests: two browsers ask for the same time three months ahead at the same moment. One request becomes a pending booking with a "PENDING" event on the Gigs calendar; the other is told the time was just taken. The artist's and the client's email both go to `ADMIN_EMAIL`. After its checks the test deletes the booking and the event.
+
 ## Deployment
 
 To be written by the agent in milestone 13.
@@ -81,6 +94,27 @@ To be written by the agent in milestone 13.
 ## Decisions
 
 Decisions the agent made that the plan does not cover. Newest first.
+
+- 2026-11-18, milestone 5:
+  - Steps 4 and 5 of `POST /api/bookings` run in one database function, `create_booking_request` (migration `0003`). The server reaches the database only through the Supabase API, where a function is the way to run several statements in one transaction. It expires lapsed holds, inserts the booking and its acts, and turns an overlap (23P01) into "duplicate" or "slot taken". Only the server key may run it: the publishable key gets "permission denied" (checked against the real project).
+  - Migration `0004` makes booking inserts take turns with a transaction-level advisory lock. The two-browser test showed two simultaneous inserts for the same time can deadlock on the overlap constraint; Postgres then cancels one with "deadlock detected" instead of the overlap error, and that client got 503 instead of 409. With the lock, 5 of 5 races on the real database gave one booking and one "slot taken", and 3 of 3 identical double sends gave one booking and the same code twice. `0003` was already applied, so the fix is a new file.
+  - When booking creation expires lapsed holds (edge case 1), it also does what expiry means in section 5: deletes their Gigs calendar events and emails their clients "Your request has lapsed" with a link to book again. The scheduled job (milestone 7) will not see them again. A failed event delete sets `calendar_sync_failed`.
+  - The same request sent twice in a row (edge case 8): the fresh availability check already sees the first copy and would answer 409. So when the time is taken, the server first looks for a pending booking with the same email (any letter case), start and end, created in the last 2 minutes, and returns its code. Requests that cross in flight are matched inside the database function.
+  - The fresh availability check looks at the start's local date and the day before, because a gig starting after midnight belongs to the evening before.
+  - If the calendar or database cannot be read during booking, the answer is 503 `{ "error": "booking_unavailable" }`. The form then shows "Your request could not be sent".
+  - The calendar event and both emails are sent before the answer goes back, because serverless hosts may stop work once the response is sent. They run in parallel (about 1.5 seconds in total). None of them can fail the request.
+  - Rate limit: 5 requests per IP per hour, counted in the server's memory, so each server instance counts separately and a restart starts from zero. Every request after the honeypot counts, including invalid ones. Honeypot hits get the fake success and are not counted. The IP comes from Netlify's `x-nf-client-connection-ip`, else the first `x-forwarded-for` entry. The limit is a named constant in `lib/rate-limit.ts`, not a setting: it is not in section 4 or in the database schema. A limit shared between instances would need a new table; to be revisited in milestone 13.
+  - Booking codes use 31 characters (`2`–`9` and `A`–`Z` without `I`, `L`, `O`), drawn with `crypto.randomInt`. If a code already exists (about 1 in 10^14), the server tries a new one, up to 3 times.
+  - Resend is called with `fetch`, no Resend package. Each email carries an `Idempotency-Key` (booking id and purpose), so a retry within 24 hours cannot send it twice.
+  - Email wording is in the message files under `Emails`. Dates use the month and weekday names from `Calendar`. Every email has a plain-text and an HTML version, and the HTML escapes everything the client typed.
+  - The client's "request received" email gives the request code, the gig summary, a line that this is a request and not yet a confirmed booking, the latest time to expect an answer (the hold's `expires_at`), and the status page link. The artist's email (always Macedonian) adds the client's email, phone, venue address, guest count and notes.
+  - The admin link in emails and calendar events is `APP_URL/admin#booking-<code>`; the admin requests page (milestone 6) will scroll to that card.
+  - Gigs calendar event: title `PENDING · Диџеј + Пијано · <event type>`, with act names in Macedonian (the artist's language) and "PENDING" as in the plan. The description holds the booking code, client name, phone, guests, notes and the admin link, with Macedonian labels. Location is "venue name, venue address". It is created in the artist's timezone, with no guests and no notifications.
+  - Server log lines name only what failed and the booking code, never names, emails or phone numbers. When Resend refuses a recipient because the domain is not verified, the log says so in those words.
+  - The status page `/[locale]/booking/[code]` and `GET /api/bookings/[code]` are milestone 7. Until then, after a successful request the browser moves to that address and shows the "page not found" screen.
+  - `npm run email:check` sends one test email to `ADMIN_EMAIL`. `npm run booking:delete -- <CODE>` deletes one test booking by code, with any Gigs calendar event carrying its `bookingId`. It refuses to run if the Gigs calendar is also a blocking calendar.
+  - The live end-to-end test (`tests/e2e/booking-live.spec.ts`) runs once (desktop project), three months ahead. Both clients use `ADMIN_EMAIL`, because Resend's test mode refuses every other address, `+tag` variants included. To be two clients rather than one client sending twice, the second browser (phone width, English) asks for the same date and start 30 minutes shorter, so the gigs overlap completely. At the end, the test deletes every booking it created, found by its own client names, your address and the time it started, one code at a time.
+  - Integration tests with PGlite run on one connection, so they cannot show a real deadlock. A two-connection race test runs when `TEST_DATABASE_URL` is set and is skipped otherwise. Another test checks that the function takes the lock.
 
 - 2026-11-18, milestone 4:
   - The booking page is `/mk/book` and `/en/book`. Its heading renders at once; the wizard streams in after the settings are read from the database on each request (no caching, so changes in admin show straight away). If the settings cannot be read, the page shows "Availability can't be loaded right now".

@@ -2,6 +2,7 @@
 // camelCase domain types in lib/types.ts. Pure functions.
 import { DateTime } from "luxon";
 import type { Interval } from "./availability";
+import type { InsertResult, NewBookingRow, StoredBookingDetails } from "./bookings";
 import type { Act, BookableHours, Settings } from "./types";
 
 type Row = Record<string, unknown>;
@@ -68,4 +69,70 @@ export function parseTstzRange(literal: string): Interval {
     return dt.toUTC();
   };
   return { start: parse(match[1]), end: parse(match[2]) };
+}
+
+/** A bookings row (plus its act ids) to what emails and calendar events need. */
+export function mapBookingDetailsRow(row: Row, actIds: string[]): StoredBookingDetails {
+  const ts = (v: unknown) => {
+    const dt = v instanceof Date ? DateTime.fromJSDate(v) : DateTime.fromISO(String(v).replace(" ", "T"), { setZone: true });
+    if (!dt.isValid) throw new Error("Unexpected timestamp");
+    return dt.toUTC();
+  };
+  const optText = (v: unknown) => (v == null ? null : String(v));
+  return {
+    id: String(row.id),
+    code: String(row.code),
+    locale: row.locale === "en" ? "en" : "mk",
+    actIds,
+    start: ts(row.starts_at),
+    end: ts(row.ends_at),
+    expiresAt: ts(row.expires_at),
+    eventType: String(row.event_type),
+    venueName: String(row.venue_name),
+    venueAddress: optText(row.venue_address),
+    clientName: String(row.client_name),
+    email: optText(row.email),
+    phone: optText(row.phone),
+    guests: row.guests == null ? null : num(row.guests),
+    notes: optText(row.notes),
+    googleEventId: optText(row.google_event_id),
+  };
+}
+
+/** Arguments of create_booking_request (migration 0003), by name. */
+export function createBookingRequestArgs(row: NewBookingRow) {
+  const iso = (dt: DateTime) => dt.toUTC().toISO()!;
+  return {
+    p_code: row.code,
+    p_starts_at: iso(row.startsAt),
+    p_ends_at: iso(row.endsAt),
+    p_block_range: `[${iso(row.blockRange.start)},${iso(row.blockRange.end)})`,
+    p_expires_at: iso(row.expiresAt),
+    p_client_name: row.clientName,
+    p_email: row.email,
+    p_phone: row.phone,
+    p_event_type: row.eventType,
+    p_venue_name: row.venueName,
+    p_venue_address: row.venueAddress,
+    p_guests: row.guests,
+    p_notes: row.notes,
+    p_locale: row.locale,
+    p_act_ids: row.actIds,
+  };
+}
+
+/** The jsonb returned by create_booking_request. */
+export function parseInsertResult(value: unknown): InsertResult {
+  const v = (typeof value === "string" ? JSON.parse(value) : value) as Record<string, unknown> | null;
+  const expired = Array.isArray(v?.expired) ? v.expired.map(String) : [];
+  switch (v?.result) {
+    case "created":
+    case "duplicate":
+      return { result: v.result, id: String(v.id), code: String(v.code), expired };
+    case "slot_taken":
+    case "code_taken":
+      return { result: v.result, expired };
+    default:
+      throw new Error("Unexpected result from create_booking_request");
+  }
 }

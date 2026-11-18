@@ -59,6 +59,18 @@ async function fromUrl(): Promise<TestDb> {
   };
 }
 
+/**
+ * A second, independent connection to the same throwaway schema, for real
+ * concurrency tests. Only with TEST_DATABASE_URL: PGlite has one connection.
+ */
+export async function openSecondConnection(t: TestDb): Promise<{ db: SqlClient; close(): Promise<void> }> {
+  if (testDbKind !== "url") throw new Error("A second connection needs TEST_DATABASE_URL");
+  const { connect, pgAdapter } = await import("../../scripts/db/connect");
+  const client = await connect(testUrl);
+  await client.query(`set search_path to "${t.schema}", public`);
+  return { db: pgAdapter(client), close: () => client.end() };
+}
+
 export async function openTestDb(): Promise<TestDb> {
   return testDbKind === "url" ? fromUrl() : pglite();
 }

@@ -115,5 +115,54 @@
     "monthYear": "{month} {year}",
     "dateLong": "{weekday}, {day} {month} {year}",
     "decimalSeparator": "."
+  },
+  "Emails": {
+    "common": {
+      "code": "Request code",
+      "acts": "Act",
+      "date": "Date",
+      "time": "Time",
+      "length": "Length",
+      "eventType": "Type of event",
+      "venue": "Venue",
+      "venueAddress": "Venue address",
+      "clientName": "Full name",
+      "email": "Email",
+      "phone": "Phone",
+      "guests": "Number of guests",
+      "notes": "Notes",
+      "dateAtTime": "{date} at {time}",
+      "greeting": "Hello {name},",
+      "signature": "[ARTIST NAME]",
+      "automatic": "This message was sent automatically by the booking site."
+    },
+    "requestReceived": {
+      "subject": "Your request has been received · {date}",
+      "intro": "Thank you. Your booking request has been sent. The time below is held for you until the artist replies.",
+      "notConfirmed": "This is a request, not yet a confirmed booking.",
+      "answerBy": "You will get an answer by {deadline} at the latest. If there is no answer by then, the request lapses and the time becomes free again.",
+      "statusLink": "See the status of your request",
+      "wrongDetails": "If anything is wrong, please call or reply to this email."
+    },
+    "newRequest": {
+      "subject": "New request: {acts} · {date}",
+      "intro": "A new booking request has arrived through the website.",
+      "answerBy": "The request holds the time until {deadline}. If you do not accept or decline it by then, it lapses.",
+      "adminLink": "Open the request in admin",
+      "adminNote": "The link opens admin, where you need to sign in. The link itself does not accept or decline anything."
+    },
+    "requestExpired": {
+      "subject": "Your request has lapsed · {date}",
+      "intro": "Your booking request has lapsed because the artist could not reply in time. The time is free again.",
+      "bookAgain": "Book again"
+    }
+  },
+  "CalendarEvent": {
+    "code": "Code",
+    "clientName": "Client",
+    "phone": "Phone",
+    "guests": "Guests",
+    "notes": "Notes",
+    "admin": "Request in admin"
   }
 }

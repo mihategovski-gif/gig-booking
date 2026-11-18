@@ -1,7 +1,8 @@
 // Google Calendar access (plan section 7) through a service account.
 //
-// Reads only in milestone 3: free/busy for the blocking calendars, and the
-// hand-made events on the Gigs calendar. Nothing returned from here may reach
+// Reads: free/busy for the blocking calendars, and the
+// hand-made events on the Gigs calendar. Writes: the app's own events on the
+// Gigs calendar only. Nothing read here may reach
 // the browser; callers turn it into free start times.
 //
 // This module reads credentials from the environment but never prints them.
@@ -221,6 +222,78 @@ export function googleCalendarReader(api: calendar_v3.Calendar = calendarApi()):
         throw toCalendarError(error, calendarId);
       }
       return busyFromGigsEvents(events, zone);
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Writing to the Gigs calendar (section 7.3). Only ever called with the Gigs
+// calendar ID from settings; calendar:set refuses a Gigs calendar that is also
+// a blocking calendar.
+// ---------------------------------------------------------------------------
+
+export interface BookingEventInput {
+  bookingId: string;
+  /** false: tentative, title starts with "PENDING · ". true: confirmed. */
+  confirmed: boolean;
+  /** Title after the PENDING prefix, e.g. "Диџеј + Пијано · Свадба". */
+  title: string;
+  start: DateTime;
+  end: DateTime;
+  /** Artist's timezone, so Google shows the event at the right local time. */
+  zone: string;
+  location: string;
+  description: string;
+}
+
+export const PENDING_TITLE_PREFIX = "PENDING · ";
+
+/** The Google event body for a booking (pure). */
+export function bookingEventResource(input: BookingEventInput): calendar_v3.Schema$Event {
+  return {
+    summary: `${input.confirmed ? "" : PENDING_TITLE_PREFIX}${input.title}`,
+    status: input.confirmed ? "confirmed" : "tentative",
+    transparency: "opaque",
+    start: { dateTime: input.start.setZone(input.zone).toISO({ suppressMilliseconds: true })!, timeZone: input.zone },
+    end: { dateTime: input.end.setZone(input.zone).toISO({ suppressMilliseconds: true })!, timeZone: input.zone },
+    location: input.location,
+    description: input.description,
+    extendedProperties: { private: { [BOOKING_ID_PROPERTY]: input.bookingId } },
+  };
+}
+
+export interface CalendarWriter {
+  /** Creates the event and returns its Google event id. */
+  createBookingEvent(calendarId: string, input: BookingEventInput): Promise<string>;
+  /** Deletes an event. An event that is already gone counts as deleted. */
+  deleteEvent(calendarId: string, eventId: string): Promise<void>;
+}
+
+export function googleCalendarWriter(api: calendar_v3.Calendar = calendarApi()): CalendarWriter {
+  return {
+    async createBookingEvent(calendarId, input) {
+      try {
+        const res = await api.events.insert({
+          calendarId,
+          requestBody: bookingEventResource(input),
+          sendUpdates: "none",
+          fields: "id",
+        });
+        if (!res.data.id) throw new CalendarError("Google returned no event id", "other", calendarId);
+        return res.data.id;
+      } catch (error) {
+        throw toCalendarError(error, calendarId);
+      }
+    },
+
+    async deleteEvent(calendarId, eventId) {
+      try {
+        await api.events.delete({ calendarId, eventId, sendUpdates: "none" });
+      } catch (error) {
+        const status = errorStatus(error);
+        if (status === 404 || status === 410) return; // already deleted
+        throw toCalendarError(error, calendarId);
+      }
     },
   };
 }

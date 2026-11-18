@@ -1,0 +1,235 @@
+// Email templates (plan section 10). Each returns a subject, a plain-text body
+// and an HTML body. All wording comes from the message files; every value a
+// client typed is escaped before it goes into HTML.
+//
+// Client emails are in the booking's locale; the artist's emails in Macedonian.
+
+import { DateTime } from "luxon";
+import { createTranslator } from "next-intl";
+import en from "@/messages/en.json";
+import mk from "@/messages/mk.json";
+import { formatSlotLabel } from "./time";
+import type { Act, ActId } from "./types";
+
+export type Locale = "mk" | "en";
+
+const MESSAGES = { mk, en } as const;
+
+/** What the templates need to know about a booking. */
+export interface BookingSummary {
+  code: string;
+  locale: Locale;
+  actIds: ActId[];
+  start: DateTime;
+  end: DateTime;
+  eventType: string;
+  venueName: string;
+  venueAddress: string | null;
+  clientName: string;
+  email: string | null;
+  phone: string | null;
+  guests: number | null;
+  notes: string | null;
+  expiresAt: DateTime;
+}
+
+export interface TemplateContext {
+  /** Public base URL without a trailing slash, e.g. https://example.com */
+  appUrl: string;
+  /** Artist's timezone. */
+  zone: string;
+  acts: Pick<Act, "id" | "nameMk" | "nameEn">[];
+}
+
+export interface EmailContent {
+  subject: string;
+  text: string;
+  html: string;
+}
+
+// ---------------------------------------------------------------------------
+// Formatting
+// ---------------------------------------------------------------------------
+
+export function escapeHtml(value: string): string {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+/** Translator plus the date, time and act formatting shared by emails and calendar events. */
+export function bookingFormatter(locale: Locale, ctx: Pick<TemplateContext, "zone" | "acts">) {
+  const t = createTranslator({ locale, messages: MESSAGES[locale] });
+  const c = (key: string) => t(`Calendar.${key}` as never);
+
+  const dateLong = (dt: DateTime) => {
+    const d = dt.setZone(ctx.zone);
+    return t("Calendar.dateLong" as never, {
+      weekday: c(`weekdaysLong.${d.weekday}`),
+      day: d.day,
+      month: c(`months.${d.month}`),
+      year: d.year,
+    } as never);
+  };
+  const time = (dt: DateTime) => dt.setZone(ctx.zone).toFormat("HH:mm");
+  const hours = (start: DateTime, end: DateTime) => {
+    const h = Math.round((end.toMillis() - start.toMillis()) / 360_000) / 10; // one decimal
+    return t("Book.hoursValue" as never, { hours: String(h).replace(".", c("decimalSeparator")) } as never);
+  };
+  const acts = (ids: ActId[]) =>
+    ids
+      .map((id) => {
+        const act = ctx.acts.find((a) => a.id === id);
+        return act ? (locale === "mk" ? act.nameMk : act.nameEn) : id;
+      })
+      .join(" + ");
+
+  return {
+    t: (key: string, values?: Record<string, string | number>) => t(key as never, values as never) as string,
+    dateLong,
+    time,
+    timeRange: (start: DateTime, end: DateTime) => formatSlotLabel({ start, end }, ctx.zone),
+    dateAtTime: (dt: DateTime) => t("Emails.common.dateAtTime" as never, { date: dateLong(dt), time: time(dt) } as never) as string,
+    hours,
+    acts,
+  };
+}
+
+type Formatter = ReturnType<typeof bookingFormatter>;
+
+// ---------------------------------------------------------------------------
+// Layout
+// ---------------------------------------------------------------------------
+
+type Block =
+  | { kind: "p"; text: string; strong?: boolean }
+  | { kind: "rows"; rows: [label: string, value: string][] }
+  | { kind: "link"; label: string; url: string }
+  | { kind: "small"; text: string };
+
+function render(locale: Locale, subject: string, blocks: Block[]): EmailContent {
+  const text = blocks
+    .map((b) => {
+      switch (b.kind) {
+        case "p":
+        case "small":
+          return b.text;
+        case "rows":
+          return b.rows.map(([label, value]) => `${label}: ${value}`).join("\n");
+        case "link":
+          return `${b.label}:\n${b.url}`;
+      }
+    })
+    .join("\n\n");
+
+  const multiline = (s: string) => escapeHtml(s).replace(/\r?\n/g, "<br>");
+  const body = blocks
+    .map((b) => {
+      switch (b.kind) {
+        case "p":
+          return `<p style="margin:0 0 16px;line-height:1.5">${b.strong ? `<strong>${multiline(b.text)}</strong>` : multiline(b.text)}</p>`;
+        case "small":
+          return `<p style="margin:24px 0 0;font-size:13px;line-height:1.5;color:#5f5a66">${multiline(b.text)}</p>`;
+        case "rows":
+          return (
+            `<table role="presentation" cellpadding="0" cellspacing="0" style="margin:0 0 16px;border-collapse:collapse;width:100%">` +
+            b.rows
+              .map(
+                ([label, value]) =>
+                  `<tr><td style="padding:6px 12px 6px 0;vertical-align:top;color:#5f5a66;white-space:nowrap">${escapeHtml(label)}</td>` +
+                  `<td style="padding:6px 0;vertical-align:top">${multiline(value)}</td></tr>`,
+              )
+              .join("") +
+            `</table>`
+          );
+        case "link":
+          return (
+            `<p style="margin:8px 0 16px"><a href="${escapeHtml(b.url)}" ` +
+            `style="display:inline-block;background:#F2A93B;color:#0E0D12;padding:12px 20px;border-radius:12px;text-decoration:none;font-weight:bold">` +
+            `${escapeHtml(b.label)}</a></p>`
+          );
+      }
+    })
+    .join("\n");
+
+  const html =
+    `<!doctype html><html lang="${locale}"><head><meta charset="utf-8"><title>${escapeHtml(subject)}</title></head>` +
+    `<body style="margin:0;padding:24px 12px;background:#f3ede2;font-family:Arial,Helvetica,sans-serif;font-size:16px;color:#1a1820">` +
+    `<div style="max-width:560px;margin:0 auto;background:#ffffff;border-radius:16px;padding:24px">\n${body}\n</div></body></html>`;
+
+  return { subject, text, html };
+}
+
+function gigRows(f: Formatter, b: BookingSummary): [string, string][] {
+  const rows: [string, string][] = [
+    [f.t("Emails.common.code"), b.code],
+    [f.t("Emails.common.acts"), f.acts(b.actIds)],
+    [f.t("Emails.common.date"), f.dateLong(b.start)],
+    [f.t("Emails.common.time"), f.timeRange(b.start, b.end)],
+    [f.t("Emails.common.length"), f.hours(b.start, b.end)],
+    [f.t("Emails.common.eventType"), b.eventType],
+    [f.t("Emails.common.venue"), b.venueName],
+  ];
+  return rows;
+}
+
+export const statusUrl = (appUrl: string, b: Pick<BookingSummary, "locale" | "code">) => `${appUrl}/${b.locale}/booking/${b.code}`;
+export const adminBookingUrl = (appUrl: string, code: string) => `${appUrl}/admin#booking-${code}`;
+
+// ---------------------------------------------------------------------------
+// Templates
+// ---------------------------------------------------------------------------
+
+/** Client: request received. Summary, status page link, when to expect an answer. */
+export function requestReceivedEmail(b: BookingSummary, ctx: TemplateContext): EmailContent {
+  const f = bookingFormatter(b.locale, ctx);
+  return render(b.locale, f.t("Emails.requestReceived.subject", { date: f.dateLong(b.start) }), [
+    { kind: "p", text: f.t("Emails.common.greeting", { name: b.clientName }) },
+    { kind: "p", text: f.t("Emails.requestReceived.intro") },
+    { kind: "p", text: f.t("Emails.requestReceived.notConfirmed"), strong: true },
+    { kind: "rows", rows: gigRows(f, b) },
+    { kind: "p", text: f.t("Emails.requestReceived.answerBy", { deadline: f.dateAtTime(b.expiresAt) }) },
+    { kind: "link", label: f.t("Emails.requestReceived.statusLink"), url: statusUrl(ctx.appUrl, b) },
+    { kind: "p", text: f.t("Emails.requestReceived.wrongDetails") },
+    { kind: "p", text: f.t("Emails.common.signature") },
+    { kind: "small", text: f.t("Emails.common.automatic") },
+  ]);
+}
+
+/** Artist (always Macedonian): new request, with everything needed to decide and a link to admin. */
+export function newRequestArtistEmail(b: BookingSummary, ctx: TemplateContext): EmailContent {
+  const f = bookingFormatter("mk", ctx);
+  const rows = gigRows(f, b);
+  rows.push([f.t("Emails.common.venueAddress"), b.venueAddress ?? "–"]);
+  if (b.guests != null) rows.push([f.t("Emails.common.guests"), String(b.guests)]);
+  rows.push(
+    [f.t("Emails.common.clientName"), b.clientName],
+    [f.t("Emails.common.email"), b.email ?? "–"],
+    [f.t("Emails.common.phone"), b.phone ?? "–"],
+  );
+  if (b.notes) rows.push([f.t("Emails.common.notes"), b.notes]);
+
+  return render("mk", f.t("Emails.newRequest.subject", { acts: f.acts(b.actIds), date: f.dateLong(b.start) }), [
+    { kind: "p", text: f.t("Emails.newRequest.intro") },
+    { kind: "rows", rows },
+    { kind: "p", text: f.t("Emails.newRequest.answerBy", { deadline: f.dateAtTime(b.expiresAt) }) },
+    { kind: "link", label: f.t("Emails.newRequest.adminLink"), url: adminBookingUrl(ctx.appUrl, b.code) },
+    { kind: "small", text: f.t("Emails.newRequest.adminNote") },
+  ]);
+}
+
+/** Client: the request lapsed without an answer; link to book again. */
+export function requestExpiredEmail(b: BookingSummary, ctx: TemplateContext): EmailContent {
+  const f = bookingFormatter(b.locale, ctx);
+  return render(b.locale, f.t("Emails.requestExpired.subject", { date: f.dateLong(b.start) }), [
+    { kind: "p", text: f.t("Emails.common.greeting", { name: b.clientName }) },
+    { kind: "p", text: f.t("Emails.requestExpired.intro") },
+    { kind: "rows", rows: gigRows(f, b) },
+    { kind: "link", label: f.t("Emails.requestExpired.bookAgain"), url: `${ctx.appUrl}/${b.locale}/book` },
+    { kind: "p", text: f.t("Emails.common.signature") },
+    { kind: "small", text: f.t("Emails.common.automatic") },
+  ]);
+}

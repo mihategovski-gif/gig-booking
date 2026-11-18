@@ -1,9 +1,10 @@
 // Milestone 4: the booking wizard on the real availability endpoint, at the
 // desktop and phone widths in playwright.config.ts.
 //
-// POST /api/bookings is built in milestone 5. Until then this test answers that
-// one request itself and checks what the page sends; free dates and times come
-// from the real GET /api/availability (Google Calendar and the database).
+// This test answers POST /api/bookings itself and checks what the page sends,
+// so it can run at both widths without creating real bookings; free dates and
+// times come from the real GET /api/availability (Google Calendar and the
+// database). booking-live.spec.ts sends real requests (milestone 5).
 import { expect, test, type Page } from "@playwright/test";
 
 const FAKE_CODE = "TESTCODE7K";
