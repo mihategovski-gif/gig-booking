@@ -20,6 +20,8 @@ export interface Settings {
   horizonDays: number;
   pendingExpiryHours: number;
   reviewLinkDays: number;
+  /** Months after the gig that declined, expired and cancelled requests are kept (section 12, task 5). */
+  retentionMonths: number;
   blockingCalendarIds: string[];
   gigsCalendarId: string | null;
   socialLinks: Record<string, string>;

@@ -11,7 +11,7 @@ import { expect, test, type APIRequestContext } from "@playwright/test";
 import { DateTime } from "luxon";
 import { calendarApi } from "../../lib/calendar";
 import { adminDb, appEventsFor, deleteBookingByCode, findBooking, gigsCalendarId } from "../../scripts/bookings/booking-tools";
-import { ADMIN_EMAIL, DEPLOYED, freeDate, outboxEmails, signInAsAdmin } from "./helpers";
+import { ADMIN_EMAIL, DEPLOYED, expectNoAxeViolations, freeDate, outboxEmails, signInAsAdmin } from "./helpers";
 
 const ZONE = "Europe/Skopje";
 const MONTHS_AHEAD = 4; // booking-live.spec.ts uses 3; the two may run at the same time
@@ -95,6 +95,7 @@ test("the artist accepts, declines, moves and cancels requests; the Gigs calenda
     await expect(cardA).toBeVisible({ timeout: 30_000 });
     await expect(cardA).toContainText("Чека одговор");
     await expect(cardA).toContainText(CLIENT_A);
+    await expectNoAxeViolations(page);
     // The admin address is never on the page (the test clients use other addresses).
     expect((await page.content()).toLowerCase()).not.toContain(ADMIN_EMAIL.toLowerCase());
 
@@ -110,6 +111,17 @@ test("the artist accepts, declines, moves and cancels requests; the Gigs calenda
     expect(confirmed.status).toBe("confirmed");
     expect(confirmed.summary).toBe("Пијано · Automated test");
     expect(confirmed.extendedProperties?.private?.bookingId).toBe(a1.id);
+
+    // --- The client's status page now says "accepted" (plan section 16) ---------------
+    const statusPage = await page.context().newPage();
+    await statusPage.goto(`/en/booking/${codeA}`);
+    await expect(statusPage.getByRole("heading", { level: 1 })).toHaveText("Booking confirmed");
+    await expect(statusPage.getByTestId("status-pill")).toHaveText("Confirmed");
+    await expect(statusPage.getByTestId("booking-code")).toHaveText(codeA);
+    await expect(statusPage.getByText("See you there!")).toBeVisible();
+    await expect(statusPage.getByTestId("email-used")).toContainText(CLIENT_A);
+    await expectNoAxeViolations(statusPage);
+    await statusPage.close();
 
     // --- Decline B: the event is deleted and the slot is offered again ----------
     await cardB.getByRole("button", { name: "Одбиј" }).click();
@@ -128,6 +140,7 @@ test("the artist accepts, declines, moves and cancels requests; the Gigs calenda
     const rowA = page.locator(`[data-testid="gig-row"][data-code="${codeA}"]`);
     await expect(rowA).toBeVisible({ timeout: 30_000 });
     await expect(rowA).toContainText("Во календарот");
+    await expectNoAxeViolations(page);
     await rowA.getByRole("button", { name: "Промени време" }).click();
     const move = page.getByRole("dialog", { name: `Ново време за ${codeA}` });
     const newLocal = DateTime.fromISO(slotB!.start).setZone(ZONE);

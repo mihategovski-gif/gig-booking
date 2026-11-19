@@ -17,6 +17,22 @@ import { bookingAcceptedEmail, bookingCancelledEmail, bookingDeclinedEmail, time
 
 export type BookingSource = "web" | "manual";
 
+/**
+ * What the hourly job found wrong with the booking's Gigs calendar event
+ * (plan sections 7.4 and 12, task 3). The site never copies changes made in
+ * Google back to the booking; it only shows them in admin.
+ * - missing: the event was deleted in Google,
+ * - moved:   its start or end was changed in Google (eventStart/eventEnd),
+ * - extra:   an event the booking should not have (a second copy, or one
+ *            left for a declined, expired or cancelled request).
+ */
+export interface CalendarMismatch {
+  kind: "missing" | "moved" | "extra";
+  detectedAt: DateTime;
+  eventStart: DateTime | null;
+  eventEnd: DateTime | null;
+}
+
 /** A booking with everything admin shows. */
 export interface AdminBooking extends StoredBookingDetails {
   status: BookingStatus;
@@ -26,6 +42,7 @@ export interface AdminBooking extends StoredBookingDetails {
   decidedAt: DateTime | null;
   artistMessage: string | null;
   calendarSyncFailed: boolean;
+  calendarMismatch: CalendarMismatch | null;
 }
 
 export type ChangeTimeDbResult =

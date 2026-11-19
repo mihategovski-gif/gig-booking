@@ -88,5 +88,7 @@ export function splitGigs(bookings: AdminBooking[], now: DateTime) {
     upcoming: accepted.filter((b) => b.end > now).sort((a, b) => a.start.toMillis() - b.start.toMillis()),
     past: accepted.filter((b) => b.end <= now).sort((a, b) => b.start.toMillis() - a.start.toMillis()),
     syncFailed: bookings.filter((b) => b.calendarSyncFailed),
+    /** Bookings whose Gigs calendar event was changed in Google (hourly job, task 3), soonest first. */
+    mismatched: bookings.filter((b) => b.calendarMismatch).sort((a, b) => a.start.toMillis() - b.start.toMillis()),
   };
 }

@@ -46,6 +46,7 @@ function booking(overrides: Partial<AdminBooking> = {}): AdminBooking {
     artistMessage: null,
     googleEventId: "evt1",
     calendarSyncFailed: false,
+    calendarMismatch: null,
     ...overrides,
   };
 }
@@ -62,6 +63,7 @@ function settings(): AdminSettings {
       horizonDays: 540,
       pendingExpiryHours: 72,
       reviewLinkDays: 60,
+      retentionMonths: 12,
       blockingCalendarIds: ["artist@gmail.com"],
       gigsCalendarId: "gigs@group.calendar.google.com",
       socialLinks: { Instagram: "https://instagram.com/a" },

@@ -35,7 +35,7 @@ export const supabaseBookingStore: BookingStore = {
   },
 
   async setCalendarEvent(id, eventId) {
-    const { error } = await db().from("bookings").update({ google_event_id: eventId, calendar_sync_failed: false }).eq("id", id);
+    const { error } = await db().from("bookings").update({ google_event_id: eventId, calendar_sync_failed: false, calendar_mismatch: null }).eq("id", id);
     if (error) fail("save the calendar event id", error);
   },
 

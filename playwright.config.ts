@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { defineConfig, devices } from "@playwright/test";
 import { OUTBOX_FILE } from "./tests/e2e/outbox-path";
 
@@ -9,6 +10,12 @@ import { OUTBOX_FILE } from "./tests/e2e/outbox-path";
 // `npm run test:e2e:real-email` (playwright.real-email.config.ts) is the only
 // run that sends real emails; it sets E2E_REAL_EMAIL=1.
 const port = Number(process.env.E2E_PORT ?? 3100);
+
+// A fresh CRON_SECRET for the test server, so the hourly job test can call
+// POST /api/cron/hourly without one in .env.local. Set here, in the main
+// process, so the test workers inherit the same value.
+process.env.E2E_CRON_SECRET ??= randomBytes(32).toString("base64url");
+const cronSecret = process.env.E2E_CRON_SECRET;
 const baseURL = process.env.E2E_BASE_URL ?? `http://localhost:${port}`;
 
 export function e2eConfig(realEmail: boolean) {
@@ -33,7 +40,10 @@ export function e2eConfig(realEmail: boolean) {
           // Never reuse a server: one started elsewhere might send real emails.
           reuseExistingServer: false,
           timeout: 120_000,
-          env: realEmail ? { EMAIL_OUTBOX_FILE: "" } : { EMAIL_OUTBOX_FILE: OUTBOX_FILE },
+          env: {
+            EMAIL_OUTBOX_FILE: realEmail ? "" : OUTBOX_FILE,
+            CRON_SECRET: cronSecret,
+          },
         },
   });
 }

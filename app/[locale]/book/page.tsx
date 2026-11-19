@@ -8,6 +8,7 @@ import { notFound } from "next/navigation";
 import { connection } from "next/server";
 import { Suspense } from "react";
 import { BookingWizard } from "@/components/booking/booking-wizard";
+import { SiteFooter } from "@/components/site-footer";
 import { SiteHeader } from "@/components/site-header";
 import { routing, type Locale } from "@/i18n/routing";
 import { supabaseAvailabilityData } from "@/lib/availability-data";
@@ -29,7 +30,7 @@ export default async function BookPage({ params, searchParams }: PageProps<"/[lo
   return (
     <>
       <SiteHeader locale={locale} path="/book" />
-      <main className="mx-auto w-full max-w-6xl flex-1 px-4 pt-10 sm:pt-14">
+      <main id="main" className="mx-auto w-full max-w-6xl flex-1 px-4 pt-10 sm:pt-14">
         <p className="text-xs font-semibold uppercase tracking-[0.2em] text-accent">{t("label")}</p>
         <h1 className="mt-3 font-display text-3xl leading-tight sm:text-5xl">{t("heading")}</h1>
         <p className="mt-3 max-w-2xl text-text-secondary">{t("intro")}</p>
@@ -37,6 +38,7 @@ export default async function BookPage({ params, searchParams }: PageProps<"/[lo
           <WizardLoader locale={locale} searchParams={searchParams} />
         </Suspense>
       </main>
+      <SiteFooter locale={locale} />
     </>
   );
 }

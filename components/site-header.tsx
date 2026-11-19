@@ -1,20 +1,31 @@
-// Top bar shared by the public pages: artist name and the MK/EN switch.
-// The full top bar (Acts, Gallery, Reviews links) comes with the home page in milestone 7.
+// Top bar shared by the public pages (plan section 9.1): a skip link, the
+// artist name, a link to the acts, the MK/EN switch and "Check availability".
+// Gallery and Reviews links are added with their pages (milestones 11 and 8).
 import { getTranslations } from "next-intl/server";
 import { Link } from "@/i18n/navigation";
 import type { Locale } from "@/i18n/routing";
 
-export async function SiteHeader({ locale, path }: { locale: Locale; path: "/" | "/book" }) {
+/** `path` is the current page without the locale, so the MK/EN switch keeps the visitor on it. */
+export async function SiteHeader({ locale, path }: { locale: Locale; path: string }) {
   const h = await getTranslations({ locale, namespace: "Header" });
   const otherLocale: Locale = locale === "mk" ? "en" : "mk";
 
   return (
     <header className="border-b border-divider">
-      <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-4 py-4">
-        <Link href="/" className="font-display text-xl">
+      <a
+        href="#main"
+        className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-50 focus:rounded-button focus:bg-accent focus:px-4 focus:py-3 focus:font-semibold focus:text-bg"
+      >
+        {h("skipToContent")}
+      </a>
+      <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-3">
+        <Link href="/" className="inline-flex min-h-11 items-center font-display text-xl">
           {h("artistName")}
         </Link>
-        <nav aria-label={h("languageSwitch")}>
+        <nav aria-label={h("nav")} className="flex flex-wrap items-center gap-x-1 gap-y-2">
+          <Link href={{ pathname: "/", hash: "acts" }} className="inline-flex min-h-11 items-center rounded-button px-3 text-text-secondary hover:text-text">
+            {h("acts")}
+          </Link>
           <Link
             href={path}
             locale={otherLocale}
@@ -24,8 +35,16 @@ export async function SiteHeader({ locale, path }: { locale: Locale; path: "/" |
             <span aria-hidden="true" className="mr-2 font-semibold uppercase tracking-widest">
               {otherLocale}
             </span>
-            {h("switchTo")}
+            <span lang={otherLocale}>{h("switchTo")}</span>
           </Link>
+          {path !== "/book" && (
+            <Link
+              href="/book"
+              className="ml-1 inline-flex min-h-11 items-center rounded-button bg-accent px-4 text-sm font-semibold text-bg hover:brightness-110"
+            >
+              {h("checkAvailability")}
+            </Link>
+          )}
         </nav>
       </div>
     </header>

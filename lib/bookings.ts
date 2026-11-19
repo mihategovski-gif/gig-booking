@@ -89,7 +89,7 @@ export interface BookingStore {
   /** Calls create_booking_request (migration 0003): one transaction. */
   insertRequest(row: NewBookingRow): Promise<InsertResult>;
   getBookings(ids: string[]): Promise<StoredBookingDetails[]>;
-  /** Saves the Google event id (null after the event was deleted) and clears the sync-failed flag. */
+  /** Saves the Google event id (null after the event was deleted) and clears the sync-failed flag and any calendar mismatch. */
   setCalendarEvent(id: string, eventId: string | null): Promise<void>;
   /** Marks a calendar write as failed, for the scheduled job to retry (section 7.4). */
   markCalendarSyncFailed(id: string): Promise<void>;

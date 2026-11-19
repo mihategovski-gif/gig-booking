@@ -1,6 +1,7 @@
 // Shared helpers for the end-to-end tests that use the real site, database
 // and Gigs calendar.
 import { readFileSync } from "node:fs";
+import AxeBuilder from "@axe-core/playwright";
 import { expect, type Page } from "@playwright/test";
 import "../../scripts/db/env";
 import { adminDb } from "../../scripts/bookings/booking-tools";
@@ -80,4 +81,16 @@ export async function freeDate(
     if (slots.length >= minSlots) return { date, slots };
   }
   throw new Error(`No date in ${month} with ${minSlots} free starts`);
+}
+
+// ---------------------------------------------------------------------------
+// Accessibility (axe-core, WCAG 2.2 A and AA rules)
+// ---------------------------------------------------------------------------
+
+export async function expectNoAxeViolations(page: Page): Promise<void> {
+  const results = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();
+  const summary = results.violations.map(
+    (v) => `${v.id} (${v.impact}): ${v.help} — ${v.nodes.map((n) => n.target.join(" ")).slice(0, 3).join(", ")}`,
+  );
+  expect(summary, summary.join("\n")).toEqual([]);
 }

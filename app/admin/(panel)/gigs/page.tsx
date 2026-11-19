@@ -1,5 +1,7 @@
 // /admin/gigs: accepted gigs, upcoming and past (plan section 9.3).
-// "Add gig" (manual gigs) comes with milestone 9.
+// "Add gig" (manual gigs) comes with milestone 9. Warnings: calendar writes
+// that failed (retried by the hourly job) and events the hourly job found
+// changed or deleted directly in Google (section 7.4).
 import type { Metadata } from "next";
 import { DateTime } from "luxon";
 import { Suspense } from "react";
@@ -9,6 +11,7 @@ import { adminBookingService } from "@/lib/admin-data";
 import { requireAdminPage } from "@/lib/admin-session";
 import { adminT, bookingView, splitGigs, type BookingView } from "@/lib/admin-view";
 import { supabaseAvailabilityData } from "@/lib/availability-data";
+import { bookingFormatter } from "@/lib/email-templates";
 
 export const metadata: Metadata = { title: adminT("gigs.title") };
 
@@ -25,6 +28,7 @@ export default function GigsPage() {
 
 function syncLabel(v: BookingView): string {
   if (v.calendarSyncFailed) return adminT("gigs.syncFailed");
+  if (v.calendarMismatch) return adminT("gigs.mismatch");
   return v.onCalendar ? adminT("gigs.onCalendar") : adminT("gigs.notOnCalendar");
 }
 
@@ -69,7 +73,7 @@ function GigTable({ title, views, zone, id }: { title: string; views: BookingVie
                       {v.source === "manual" ? ` · ${adminT("common.manual")}` : ""}
                     </span>
                   </td>
-                  <td className={`p-3 text-sm ${v.calendarSyncFailed ? "font-semibold text-accent-2" : "text-text-secondary"}`}>{syncLabel(v)}</td>
+                  <td className={`p-3 text-sm ${v.calendarSyncFailed || v.calendarMismatch ? "font-semibold text-accent-2" : "text-text-secondary"}`}>{syncLabel(v)}</td>
                   <td className="p-3">
                     <GigActions view={v} zone={zone} />
                   </td>
@@ -89,7 +93,8 @@ async function Gigs() {
   const [bookings, config] = await Promise.all([adminBookingService().list(), supabaseAvailabilityData.loadConfig()]);
   const zone = config.settings.timezone;
   const ctx = { zone, acts: config.acts };
-  const { upcoming, past, syncFailed } = splitGigs(bookings, now);
+  const { upcoming, past, syncFailed, mismatched } = splitGigs(bookings, now);
+  const f = bookingFormatter("mk", ctx);
 
   return (
     <>
@@ -103,6 +108,36 @@ async function Gigs() {
               return (
                 <li key={b.id}>
                   <span className="font-mono">{v.code}</span> · {v.statusLabel} · {v.dateLabel}, {v.timeLabel}
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      )}
+      {mismatched.length > 0 && (
+        <div role="status" className={`${card} mt-6 border-accent-2`} data-testid="mismatch-warning">
+          <p className="font-semibold">{adminT("gigs.mismatchTitle")}</p>
+          <p className="mt-1 text-text-secondary">{adminT("gigs.mismatchIntro")}</p>
+          <ul className="mt-3 space-y-3">
+            {mismatched.map((b) => {
+              const v = bookingView(b, ctx, now);
+              const m = b.calendarMismatch!;
+              const what =
+                m.kind === "missing"
+                  ? adminT("gigs.mismatchMissing")
+                  : m.kind === "moved"
+                    ? adminT("gigs.mismatchMoved", {
+                        time: m.eventStart && m.eventEnd ? `${f.dateLong(m.eventStart)}, ${f.timeRange(m.eventStart, m.eventEnd)}` : "?",
+                        booked: `${v.dateLabel}, ${v.timeLabel}`,
+                      })
+                    : adminT("gigs.mismatchExtra");
+              const help = adminT(m.kind === "missing" ? "gigs.mismatchHelpMissing" : m.kind === "moved" ? "gigs.mismatchHelpMoved" : "gigs.mismatchHelpExtra");
+              return (
+                <li key={b.id} data-code={v.code}>
+                  <span className="font-mono">{v.code}</span> · {v.statusLabel} · {v.dateLabel}, {v.timeLabel} · {v.clientName}
+                  <span className="block">{what}</span>
+                  <span className="block text-sm text-text-secondary">{help}</span>
+                  <span className="block text-sm text-muted">{adminT("gigs.mismatchSince", { time: f.dateAtTime(m.detectedAt) })}</span>
                 </li>
               );
             })}

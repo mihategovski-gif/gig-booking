@@ -1,0 +1,10 @@
+{
+  "//": "Command-line scripts that run the site's server code outside Next.js (npm run cron:hourly). Same as tsconfig.json, plus `server-only` mapped to an empty module, as in vitest.config.mts. Next.js never reads this file.",
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "paths": {
+      "@/*": ["./*"],
+      "server-only": ["./tests/helpers/server-only.ts"]
+    }
+  }
+}

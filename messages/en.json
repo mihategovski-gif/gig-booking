@@ -1,19 +1,36 @@
 {
   "Metadata": {
     "title": "[ARTIST NAME] · DJ and piano",
-    "description": "[ARTIST NAME]: DJ and pianist for weddings, private parties and events. Online booking coming soon."
+    "description": "[ARTIST NAME]: DJ and pianist for weddings, private parties and events. Check the free dates and send a booking request online."
   },
   "Header": {
     "artistName": "[ARTIST NAME]",
     "languageSwitch": "Language",
-    "switchTo": "Македонски"
+    "switchTo": "Македонски",
+    "nav": "Main menu",
+    "acts": "Acts",
+    "checkAvailability": "Check availability",
+    "skipToContent": "Skip to content"
   },
   "Home": {
-    "label": "Coming soon",
+    "label": "Now booking {year}",
+    "labelNoYear": "Now booking",
     "headline": "DJ and piano. One artist.",
     "intro": "[SHORT DESCRIPTION OF THE ARTIST AND THE ACTS.]",
-    "underConstruction": "The site is being built. Booking will be available soon.",
-    "checkAvailability": "Check availability"
+    "checkAvailability": "Check availability",
+    "hearTheActs": "Hear the acts",
+    "heroMedia": "[HERO VIDEO]",
+    "heroMediaLabel": "Video of the artist performing",
+    "actsLabel": "The acts",
+    "actsHeading": "Book one act or both",
+    "actsIntro": "Both acts can play at the same event, in one booking. Say how to split the hours in the notes.",
+    "actDescription": {
+      "dj": "[DJ DESCRIPTION]",
+      "piano": "[PIANO DESCRIPTION]",
+      "other": "[ACT DESCRIPTION]"
+    },
+    "bookAct": "Book {act}",
+    "actsLoadError": "The acts can’t be shown right now."
   },
   "Book": {
     "metaTitle": "Book a DJ or pianist · [ARTIST NAME]",
@@ -191,5 +208,111 @@
     "guests": "Guests",
     "notes": "Notes",
     "admin": "Request in admin"
+  },
+  "Footer": {
+    "privacy": "Privacy",
+    "social": "Social media",
+    "external": "(opens another site)",
+    "copyright": "© {year} [ARTIST NAME]"
+  },
+  "Status": {
+    "metaTitle": "Your booking request · [ARTIST NAME]",
+    "metaDescription": "The status of your booking request with [ARTIST NAME].",
+    "label": "Booking request",
+    "heading": {
+      "pending": "Request sent",
+      "accepted": "Booking confirmed",
+      "declined": "Request not accepted",
+      "cancelled": "Booking cancelled",
+      "expired": "Request lapsed"
+    },
+    "intro": {
+      "pending": "The artist has your request and will reply by {deadline} at the latest. Until then the time is held for you.",
+      "accepted": "The artist has accepted your request. The date is booked.",
+      "declined": "The artist cannot take this booking. The time is free again and nothing more is needed from you.",
+      "cancelled": "The artist has cancelled this booking.",
+      "expired": "The request lapsed because it was not answered in time. The time is free again."
+    },
+    "notConfirmed": "This is a request, not yet a confirmed booking.",
+    "pill": {
+      "pending": "Waiting for an answer",
+      "accepted": "Confirmed",
+      "declined": "Not accepted",
+      "cancelled": "Cancelled",
+      "expired": "Lapsed"
+    },
+    "ticket": "Your request",
+    "code": "Request code",
+    "status": "Status",
+    "acts": "Act",
+    "date": "Date",
+    "time": "Time",
+    "length": "Length",
+    "eventType": "Type of event",
+    "venue": "Venue",
+    "artistMessage": "Message from the artist",
+    "emailUsed": "We send news about this request to <strong>{email}</strong>.",
+    "wrongEmail": "If this address is wrong, please get in touch at [CONTACT EMAIL] or [CONTACT PHONE] and give your request code.",
+    "bookAgain": "Choose another date",
+    "keepLink": "Keep this page’s address to check the status later. The link is also in your email.",
+    "notFoundHeading": "Request not found",
+    "notFound": "There is no request with this code. Please check the link in your email.",
+    "loadError": "This request can’t be loaded right now. Please try again in a moment."
+  },
+  "Privacy": {
+    "metaTitle": "Privacy · [ARTIST NAME]",
+    "metaDescription": "What this booking site stores about you, why, who else handles it and for how long.",
+    "label": "Privacy",
+    "heading": "Your details and this site",
+    "updated": "Last updated: 19 November 2026",
+    "intro": "This page explains, in plain words, what this website stores about you when you send a booking request, why, who else handles it and how long it is kept. “We” means [ARTIST NAME].",
+    "who": {
+      "heading": "Who is responsible",
+      "body": "[LEGAL NAME], who performs as [ARTIST NAME], is responsible for your details. Contact: [CONTACT EMAIL], [CONTACT PHONE]."
+    },
+    "what": {
+      "heading": "What we store",
+      "intro": "When you send a booking request, we store:",
+      "contact": "your name, email address and phone number;",
+      "event": "the type of event, the venue name and address, the number of guests and your notes;",
+      "booking": "the acts, date, start time and length you chose, and the language you used on the site;",
+      "record": "the request code, when you sent the request, its status, and any message the artist writes back to you.",
+      "nothingElse": "We do not ask for anything else, and you do not need an account."
+    },
+    "why": {
+      "heading": "Why we store it",
+      "body": "We use these details only to handle your request: to hold the time for you, to answer you, to confirm, move or cancel the gig, and to contact you about it. We use them because you asked for a booking and agreed to this when you sent the form.",
+      "never": "We do not use your details for advertising, we do not send newsletters, and we do not sell your details or give them to anyone for their own use."
+    },
+    "others": {
+      "heading": "Who else handles your details",
+      "intro": "The site runs on services from other companies. They handle your details only to provide that service to us:",
+      "supabase": "Supabase keeps the database with the requests, on servers in Ireland (European Union).",
+      "google": "Google Calendar: the artist’s calendar gets an entry for each request and gig, with your name, phone number, venue, number of guests and notes.",
+      "resend": "Resend sends the emails about your request.",
+      "netlify": "Netlify hosts the website. Like any web server, it records technical details of each visit, such as your IP address.",
+      "abroad": "Some of these companies are based in the United States or keep data there, so your details may be handled outside North Macedonia."
+    },
+    "howLong": {
+      "heading": "How long we keep it",
+      "pending": "A request that is waiting for an answer holds the time for at most {hours, plural, one {# hour} other {# hours}}, and never later than 24 hours before the gig. Then it lapses.",
+      "finished": "Requests that were not accepted, that lapsed or that were cancelled are deleted automatically {months, plural, one {# month} other {# months}} after the date of the gig. Their calendar entries are deleted straight away.",
+      "accepted": "Confirmed gigs are kept, with their calendar entry, as a record of the artist’s work. If you want yours deleted, ask us.",
+      "emails": "Emails about your request stay in your mailbox and the artist’s. The email service keeps a copy for a short time, as its own rules set.",
+      "ip": "To stop the form being misused, the site counts the requests sent from each IP address for one hour. This count is kept only in the server’s memory and is never saved."
+    },
+    "cookies": {
+      "heading": "Cookies",
+      "body": "The public pages set no cookies, and the site collects no visitor statistics. The admin area, which only the artist uses, has cookies that keep the artist signed in."
+    },
+    "rights": {
+      "heading": "Your rights",
+      "body": "You can ask to see the details we hold about you, to correct them or to delete them, and you can object to how we use them. Write to [CONTACT EMAIL] and give your request code if you have one. We will answer within one month.",
+      "complain": "If you think we handle your details wrongly, you can complain to the Personal Data Protection Agency of North Macedonia."
+    },
+    "changes": {
+      "heading": "Changes to this page",
+      "body": "If we change how we handle your details, we update this page and the date at the top."
+    }
   }
 }

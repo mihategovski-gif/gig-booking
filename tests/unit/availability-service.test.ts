@@ -26,6 +26,7 @@ function config(overrides: Partial<AvailabilityConfig["settings"]> = {}): Availa
       horizonDays: 540,
       pendingExpiryHours: 72,
       reviewLinkDays: 60,
+      retentionMonths: 12,
       blockingCalendarIds: ["artist@example.com"],
       gigsCalendarId: "gigs@group.calendar.google.com",
       socialLinks: {},

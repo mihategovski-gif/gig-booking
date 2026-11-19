@@ -34,6 +34,7 @@ Stop the dev server with Ctrl+C.
 | `npm run calendar:set -- --blocking <id> --gigs <id>` | Stores the Google calendar IDs in settings (see "Google Calendar setup"). No arguments: shows them |
 | `npm run calendar:check` | Tests reading the blocking calendars and writing to the Gigs calendar; removes its test event |
 | `npm run email:check` | Sends one test email to `ADMIN_EMAIL` through Resend and says whether it was accepted |
+| `npm run cron:hourly` | Runs the hourly job once, here on your computer, with `.env.local` (same database, calendar and email as the site; no dev server needed). `-- --url https://your-site` asks that site to run it instead (needs `CRON_SECRET`). See "Hourly job" |
 | `npm run booking:delete -- <CODE>` | Deletes one test booking by its code, with its event on the Gigs calendar. For test requests only: a real request should be declined or cancelled in admin, so the client is told |
 
 There is deliberately no reset or drop command. Schema changes go in a new file such as `supabase/migrations/0002_add_something.sql`; never edit an applied one.
@@ -118,6 +119,84 @@ Sign-in emails are sent by Supabase (Authentication > Emails), not Resend. Supab
 4. Save. Then Authentication > Rate Limits: raise "Rate limit for sending emails" if needed (Supabase sets it to 30 per hour once custom SMTP is on).
 5. Test: request a link at `/admin/login`. If it does not arrive, Resend > Emails shows whether it was sent and why not.
 
+## Hourly job
+
+`POST /api/cron/hourly` runs the scheduled job (plan section 12). In this milestone it does four things, in this order:
+
+1. **Expires lapsed requests**: a pending request whose hold has run out becomes "expired", its event on the Gigs calendar is deleted and the client gets "Your request has lapsed" with a link to book again.
+2. **Retries calendar writes** that failed (Google down, for example), and finishes ones a server stopped halfway: creates a missing event, confirms an accepted gig's event, deletes the event of a declined, expired or cancelled request.
+3. **Compares the Gigs calendar with the bookings.** If the artist deleted or moved one of the site's events directly in Google, or there is a site event that should not be there, admin shows it: a red box on **Свирки** (what changed, and what to do) and a line on the request card. The site never copies changes back from Google. The flag goes away by itself once the event matches again (fixed in Google, or rewritten by Change time or Accept).
+4. **Deletes old finished requests**: declined, expired and cancelled requests whose gig is more than 12 months past (Settings, "Барања што не се одржаа се бришат по (месеци)"). Accepted gigs are kept.
+
+Review requests (milestone 8) and deleting old enquiries (milestone 10) are added with those features. Every step is safe to repeat: a second run straight after the first finds nothing to do and changes nothing. Two runs never overlap; a run that finds another one working stops with "already running".
+
+**On the live site** Netlify calls it every hour (`netlify/functions/hourly.mts`). Scheduled functions only run on the published site, so locally nothing runs by itself.
+
+**By hand on your computer**:
+
+```
+npm run cron:hourly
+```
+
+It runs the job right here against the database and calendar in `.env.local` (your real ones) and prints what it did, for example:
+
+```
+  1. Expire lapsed requests: 1 expired (Q2C8RXDWKN)
+  2. Retry calendar writes: 0 fixed, 0 still failing
+  3. Compare the Gigs calendar: 3 upcoming booking(s) and 3 event(s) checked; 1 newly flagged (7TPH3M9FZA: moved), 0 cleared, 0 still flagged
+  5. Delete old finished requests: 0 deleted (declined, expired or cancelled, ended before 2025-11-19)
+  Took 2.1 s. Nothing failed.
+```
+
+Emails it sends are real, as on the live site. Add `-- --json` for the full report.
+
+**`CRON_SECRET`** protects the route: without it (or with fewer than 32 characters) the route refuses every call. Make one with
+
+```
+node -e "console.log(require('crypto').randomBytes(32).toString('base64url'))"
+```
+
+and put the same value in `.env.local` and, in milestone 13, in Netlify's environment variables. Then `npm run cron:hourly -- --url https://your-site.netlify.app` makes the live site run the job now. `npm run cron:hourly` without `--url` does not need the secret.
+
+## Public pages
+
+- `/mk`, `/en`: home page. Act cards show each act's description from admin Settings > Настапи; empty descriptions show a placeholder. Gallery items and reviews join the home page in milestones 11 and 8; the top bar gets Gallery and Reviews links then.
+- `/mk/booking/<CODE>`: the client's status page, linked from every email. Shows the status, the request, the artist's message and the email address used. Not indexed by search engines.
+- `/mk/privacy`, `/en/privacy`: the privacy page (see below). The hold time and the retention period on it come from Settings.
+
+The public pages set no cookies at all (the language cookie of `next-intl` is switched off: the language is always in the address).
+
+### Placeholders still on the site
+
+Text in brackets is content the artist has not given yet. All are in `messages/en.json` and `messages/mk.json` (search for `[`), except the act descriptions, which are typed in admin.
+
+| Placeholder (English / Macedonian) | Where it shows |
+| --- | --- |
+| `[ARTIST NAME]` / `[ИМЕ НА УМЕТНИКОТ]` | Top bar, page titles and descriptions, footer, email signature, status and privacy pages (12 texts per language) |
+| `[SHORT DESCRIPTION OF THE ARTIST AND THE ACTS.]` / `[КРАТОК ОПИС НА УМЕТНИКОТ И НА НАСТАПИТЕ.]` | Home page, under the headline |
+| `[HERO VIDEO]` / `[ВИДЕО ЗА НАСЛОВНАТА СТРАНИЦА]` | Home page media area, until there is a video |
+| `[DJ DESCRIPTION]` / `[ОПИС НА ДИЏЕЈ НАСТАПОТ]`, `[PIANO DESCRIPTION]` / `[ОПИС НА ПИЈАНО НАСТАПОТ]` | Home page act cards, while the descriptions in admin Settings > Настапи are empty |
+| `[CONTACT EMAIL]` / `[Е-ПОШТА ЗА КОНТАКТ]` | Status page ("if this address is wrong"), privacy page (twice) |
+| `[CONTACT PHONE]` / `[ТЕЛЕФОН ЗА КОНТАКТ]` | Status page, privacy page |
+| `[LEGAL NAME]` / `[ПРАВНО ИМЕ]` | Privacy page, "Who is responsible" |
+
+`[ACT DESCRIPTION]` / `[ОПИС НА НАСТАПОТ]` is only for an act other than DJ and piano, so it is never shown today.
+
+### Privacy page: points to confirm
+
+The page is written in plain words from what the site actually does. It is not legal advice; please have these checked:
+
+1. **Who is responsible**: the legal name (yours, or a business), and a contact email and phone that will be answered.
+2. **Legal basis**: the page says the details are used "because you asked for a booking and agreed to this when you sent the form" (steps before a contract, plus the consent box). Confirm this is the right basis under the Macedonian Law on Personal Data Protection.
+3. **Confirmed gigs are kept** with no end date (the plan keeps accepted bookings). The law expects a period, and you may need one anyway for accounting records. Give a number of years and the job can delete them too.
+4. **Declined, lapsed and cancelled requests are deleted 12 months after the gig** (Settings; the page shows the current value).
+5. **Transfers outside North Macedonia**: Supabase stores the database in Ireland (EU); Resend, Netlify and Google are US companies. Check whether their standard data-processing terms are enough, and accept them in each service's account if needed.
+6. **Email copies**: "the email service keeps a copy for a short time". Resend keeps sent emails for a period set by its plan; confirm the wording.
+7. **"We will answer within one month"** for requests to see, correct or delete details.
+8. **The supervisory authority**: the page names the Personal Data Protection Agency (Агенција за заштита на личните податоци).
+9. **Read the Macedonian text** as a native speaker; it should say the same as the English.
+10. The date at the top ("Last updated: 19 November 2026") should change whenever the text does.
+
 ## Deployment
 
 To be written by the agent in milestone 13.
@@ -125,6 +204,25 @@ To be written by the agent in milestone 13.
 ## Decisions
 
 Decisions the agent made that the plan does not cover. Newest first.
+
+- 2026-11-19, milestone 7:
+  - **Hourly job, tasks 1, 2, 3 and 5** (the "done when" list). Task 4 (review requests) comes with reviews in milestone 8 and task 6 (old closed enquiries) with enquiries in milestone 10, so neither is built against features that do not exist yet.
+  - The job is in `lib/cron.ts`, with every dependency injected like the other services. It runs the tasks in order (expire, retry, compare, delete); a task that fails is reported and the others still run. The route answers 200 with the report, 500 with the report when a task failed, 409 while another run works, 401 for a wrong secret and 503 when `CRON_SECRET` is missing or shorter than 32 characters (so an unset variable never leaves the route open).
+  - **Secret**: sent as `Authorization: Bearer <CRON_SECRET>` and compared in constant time (both sides hashed first). The plan says "the CRON_SECRET header" without naming one; this is the usual form.
+  - **No overlapping runs**: a run takes a 5-minute lease in a new table `job_runs` (migration `0006`) and releases it at the end, storing the report (codes and counts only). A run that crashes stops blocking after 5 minutes.
+  - **At most 25 bookings per task and run**, so a run stays well inside Netlify's function time limit; the report says "more next run" when there were more. The Netlify function waits up to 25 seconds for the route and logs only the HTTP status.
+  - **Task 1** marks lapsed holds expired in a database function (`expire_lapsed_bookings`) that takes the same lock as booking creation and Change time, so they cannot deadlock. Then, as when booking creation expires a hold (milestone 5), it deletes the event and emails "Your request has lapsed" (the existing idempotency key stops a repeat within 24 hours).
+  - **Task 2** retries more than the flag: it also finishes what a server stopped halfway, found by `bookings_needing_calendar_sync`: a declined, expired or cancelled booking that still points at an event, and a pending or accepted one with no event, created over 10 minutes ago and not over yet. A pending or accepted gig that is already over gets no new event (as for manual gigs in section 19); the flag is just cleared.
+  - **Task 3** reads the Gigs calendar from now to the end of the booking horizon (or the last booking, if later), deleted events included. It flags "missing" (event deleted in Google), "moved" (start or end changed; Google's times are kept) and "extra" (a second copy, or an event for a request that should not have one). Title, description and location changes are not flagged: the artist may add notes in Google. Bookings whose last write failed are left to task 2. Events whose booking no longer exists in the database (deleted by task 5, or test leftovers) are only counted, never touched. A flag is stored in a new column `bookings.calendar_mismatch` and only written when it changes, so a second run writes nothing. Accept, Change time and the retry clear it when they write the event. A Gigs calendar that refuses access triggers the banner and daily email of section 7.4.
+  - **Task 5**: "more than 12 months in the past" is measured from the gig's end. The 12 months is `[DEFAULT]`, so it is a setting (`settings.retention_months`, migration `0006`, admin Settings > Резервации, 1 to 120). `update_admin_settings` was replaced to save it and keeps the old value when the previous code version calls it during a deploy. This is the only place the app deletes rows in bulk, as the plan asks; the agent's own scripts still never do.
+  - **`npm run cron:hourly`** runs the job in-process with `.env.local` (no dev server, no secret needed); `--url` triggers a site through the route instead. To run the site's server code outside Next.js, it uses `tsconfig.scripts.json`, which maps `server-only` to an empty module (as Vitest already does). Next.js never reads that file.
+  - **Status page** `/[locale]/booking/[code]` and `GET /api/bookings/[code]`: only the fields the plan lists, plus `answerBy` (the hold's end) while pending, which the page explains. A pending request whose hold has lapsed shows as expired before the job marks it, since its time is already free. Unknown or malformed codes get 404 from the API and a "request not found" message on the page (status 200, `noindex`). The page asks the client to get in touch at `[CONTACT EMAIL]` or `[CONTACT PHONE]` if the email is wrong (edge case 10). It is `noindex` now rather than from milestone 12.
+  - **Home page**: hero, media area with the `[HERO VIDEO]` placeholder, two act cards and the footer. Act descriptions come from the database (admin Settings), with a bracketed placeholder while empty. Act cards link to `/book?acts=<act>` and "Acts" in the top bar to `/#acts` until the act pages exist (milestone 12). Gallery items, reviews and the Gallery and Reviews links are left out until milestones 11 and 8, so there are no empty sections or dead links. "NOW BOOKING <year>" uses the current year in the artist's timezone.
+  - **Footer** on every public page: the year, the social links from settings (only https links; plain text with a generic external-link icon) and a link to the privacy page.
+  - **No cookies on public pages**: `next-intl`'s `NEXT_LOCALE` cookie is switched off (`localeCookie: false`). With language detection off it did nothing, and now the privacy page can say the public pages set no cookies.
+  - **Privacy page** covers what the site does today. It must grow with reviews (milestone 8), enquiries (10) and the gallery (11). The hold time and retention period are read from settings. It names Supabase's region, Ireland, from the database host (`eu-west-1`).
+  - **Accessibility pass**: added `@axe-core/playwright` (test-only). `tests/e2e/accessibility.spec.ts` checks the home, booking, privacy and status pages and the admin login at desktop and phone width against WCAG 2.2 A/AA rules; the live admin and job tests also check the signed-in Requests and Gigs pages and a real status page. No violations were found. Added a "Skip to content" link and `id="main"` on every public page, and every public page has one `h1`.
+  - End-to-end: the test server gets a random `CRON_SECRET` from `playwright.config.ts`. `tests/e2e/cron-live.spec.ts` sends its five test requests with separate `x-nf-client-connection-ip` documentation addresses (203.0.113.x), so the 5-per-hour limit is not reached while other live tests share the server; in production only Netlify sets that header.
 
 - 2026-11-18, milestone 6:
   - **Sign-in** uses Supabase Auth's REST endpoints directly (`lib/admin-auth.ts`), not `@supabase/ssr`, so the server controls every cookie. `POST /api/admin/login` always answers 200 `{ "ok": true }` with one httpOnly cookie holding a random PKCE verifier, built the same way for every address; for `ADMIN_EMAIL` only, the link is requested from Supabase after the response is sent (Next.js `after`), so neither the answer nor its timing shows whether the address matched. Malformed input (not an email) gets 400, which says nothing about the admin.
@@ -232,3 +330,5 @@ Decisions the agent made that the plan does not cover. Newest first.
 ## Awaiting the owner's confirmation
 
 See section 18 of the plan. The defaults are in use until these are confirmed.
+
+Also: how long declined, lapsed and cancelled requests are kept (default 12 months), whether confirmed gigs should ever be deleted, and the privacy page points above ("Privacy page: points to confirm").

@@ -110,6 +110,11 @@ export function RequestCard({ view, zone }: { view: BookingView; zone: string })
         </div>
         <StatusPill view={view} />
       </div>
+      {view.calendarMismatch && (
+        <p className="mt-3 text-sm font-semibold text-accent-2" data-testid="mismatch-note">
+          {t("requests.mismatch")}
+        </p>
+      )}
 
       <dl className="mt-4 grid gap-x-6 gap-y-2 sm:grid-cols-[max-content_1fr]">
         {rows

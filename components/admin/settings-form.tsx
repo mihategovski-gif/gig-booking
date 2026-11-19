@@ -161,6 +161,9 @@ export function SettingsForm({ initial, weekdays }: { initial: Form; weekdays: s
           <Field text={t("reviewDays")}>
             <input type="number" min={1} max={365} step={1} required value={s.reviewLinkDays} onChange={(e) => set({ reviewLinkDays: num(e.target.value) })} className={input} />
           </Field>
+          <Field text={t("retention")} hint={t("retentionHint")}>
+            <input type="number" min={1} max={120} step={1} required value={s.retentionMonths} onChange={(e) => set({ retentionMonths: num(e.target.value) })} className={input} />
+          </Field>
         </div>
       </Section>
 

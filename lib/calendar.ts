@@ -162,7 +162,8 @@ export function busyFromGigsEvents(events: calendar_v3.Schema$Event[], zone: str
   return busy;
 }
 
-function eventTime(t: calendar_v3.Schema$EventDateTime | undefined, zone: string): DateTime | null {
+/** An event's start or end as UTC; all-day dates are local midnight in `zone`. */
+export function eventTime(t: calendar_v3.Schema$EventDateTime | undefined, zone: string): DateTime | null {
   if (!t) return null;
   if (t.dateTime) {
     const dt = DateTime.fromISO(t.dateTime, { setZone: true });
@@ -272,6 +273,61 @@ export interface CalendarWriter {
   updateBookingEvent(calendarId: string, eventId: string, input: BookingEventInput): Promise<void>;
   /** Deletes an event. An event that is already gone counts as deleted. */
   deleteEvent(calendarId: string, eventId: string): Promise<void>;
+}
+
+/** An event the app created on the Gigs calendar, as Google has it now. */
+export interface AppEvent {
+  id: string;
+  bookingId: string;
+  /** "confirmed", "tentative", or "cancelled" (deleted in Google). */
+  status: string;
+  start: DateTime | null;
+  end: DateTime | null;
+}
+
+/** Reads the app's own events on the Gigs calendar (hourly job, section 12 task 3). */
+export interface GigsEventLister {
+  /** Every event carrying a bookingId property in `range`, deleted ones included (status "cancelled"). */
+  listAppEvents(calendarId: string, range: Interval, zone: string): Promise<AppEvent[]>;
+}
+
+/** Google events to AppEvents; events without the bookingId property (hand-made) are left out. Pure. */
+export function appEventsFrom(events: calendar_v3.Schema$Event[], zone: string): AppEvent[] {
+  const out: AppEvent[] = [];
+  for (const e of events) {
+    const bookingId = e.extendedProperties?.private?.[BOOKING_ID_PROPERTY];
+    if (!bookingId || !e.id) continue;
+    out.push({ id: e.id, bookingId, status: e.status ?? "confirmed", start: eventTime(e.start, zone), end: eventTime(e.end, zone) });
+  }
+  return out;
+}
+
+export function googleGigsEventLister(api: calendar_v3.Calendar = calendarApi()): GigsEventLister {
+  return {
+    async listAppEvents(calendarId, range, zone) {
+      const events: calendar_v3.Schema$Event[] = [];
+      let pageToken: string | undefined;
+      try {
+        do {
+          const res = await api.events.list({
+            calendarId,
+            timeMin: range.start.toUTC().toISO()!,
+            timeMax: range.end.toUTC().toISO()!,
+            singleEvents: true,
+            showDeleted: true,
+            maxResults: 2500,
+            pageToken,
+            fields: "nextPageToken,items(id,status,start,end,extendedProperties/private)",
+          });
+          events.push(...(res.data.items ?? []));
+          pageToken = res.data.nextPageToken ?? undefined;
+        } while (pageToken);
+      } catch (error) {
+        throw toCalendarError(error, calendarId);
+      }
+      return appEventsFrom(events, zone);
+    },
+  };
 }
 
 export function googleCalendarWriter(api: calendar_v3.Calendar = calendarApi()): CalendarWriter {

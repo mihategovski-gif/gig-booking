@@ -39,6 +39,14 @@ export function adminBookingJson(b: AdminBooking) {
     artistMessage: b.artistMessage,
     onCalendar: b.googleEventId != null,
     calendarSyncFailed: b.calendarSyncFailed,
+    calendarMismatch: b.calendarMismatch
+      ? {
+          kind: b.calendarMismatch.kind,
+          detectedAt: iso(b.calendarMismatch.detectedAt),
+          eventStart: iso(b.calendarMismatch.eventStart),
+          eventEnd: iso(b.calendarMismatch.eventEnd),
+        }
+      : null,
   };
 }
 

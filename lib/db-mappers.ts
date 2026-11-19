@@ -2,7 +2,7 @@
 // camelCase domain types in lib/types.ts. Pure functions.
 import { DateTime } from "luxon";
 import type { BookingStatus, Interval } from "./availability";
-import type { AdminBooking, ChangeTimeDbResult } from "./admin-bookings";
+import type { AdminBooking, CalendarMismatch, ChangeTimeDbResult } from "./admin-bookings";
 import type { CalendarStatus } from "./calendar-health";
 import type { InsertResult, NewBookingRow, StoredBookingDetails } from "./bookings";
 import type { Act, BookableHours, Settings } from "./types";
@@ -26,6 +26,7 @@ export function mapSettingsRow(row: Row): Settings {
     horizonDays: num(row.horizon_days),
     pendingExpiryHours: num(row.pending_expiry_hours),
     reviewLinkDays: num(row.review_link_days),
+    retentionMonths: row.retention_months == null ? 12 : num(row.retention_months),
     blockingCalendarIds: Array.isArray(row.blocking_calendar_ids) ? row.blocking_calendar_ids.map(String) : [],
     gigsCalendarId: row.gigs_calendar_id == null ? null : String(row.gigs_calendar_id),
     socialLinks: (row.social_links as Record<string, string> | null) ?? {},
@@ -156,13 +157,34 @@ export function mapAdminBookingRow(row: Row, actIds: string[]): AdminBooking {
     decidedAt: row.decided_at == null ? null : ts(row.decided_at),
     artistMessage: row.artist_message == null ? null : String(row.artist_message),
     calendarSyncFailed: Boolean(row.calendar_sync_failed),
+    calendarMismatch: parseCalendarMismatch(row.calendar_mismatch),
   };
+}
+
+/** bookings.calendar_mismatch (jsonb, migration 0006). Unknown shapes read as null. */
+export function parseCalendarMismatch(value: unknown): CalendarMismatch | null {
+  const v = (typeof value === "string" ? JSON.parse(value) : value) as Record<string, unknown> | null;
+  if (!v || typeof v !== "object") return null;
+  if (v.kind !== "missing" && v.kind !== "moved" && v.kind !== "extra") return null;
+  const ts = (x: unknown) => {
+    if (x == null) return null;
+    const dt = DateTime.fromISO(String(x).replace(" ", "T"), { setZone: true });
+    return dt.isValid ? dt.toUTC() : null;
+  };
+  return { kind: v.kind, detectedAt: ts(v.detected_at) ?? DateTime.fromMillis(0, { zone: "utc" }), eventStart: ts(v.event_start), eventEnd: ts(v.event_end) };
+}
+
+/** A mismatch as stored in bookings.calendar_mismatch. */
+export function calendarMismatchJson(m: CalendarMismatch | null): Record<string, string | null> | null {
+  if (!m) return null;
+  const iso = (dt: DateTime | null) => (dt ? dt.toUTC().toISO({ suppressMilliseconds: true }) : null);
+  return { kind: m.kind, detected_at: iso(m.detectedAt), event_start: iso(m.eventStart), event_end: iso(m.eventEnd) };
 }
 
 /** Columns admin reads, for Supabase selects. */
 export const ADMIN_BOOKING_COLUMNS =
   "id, code, source, status, locale, starts_at, ends_at, block_range, expires_at, event_type, venue_name, venue_address, " +
-  "client_name, email, phone, guests, notes, artist_message, decided_at, google_event_id, calendar_sync_failed, created_at";
+  "client_name, email, phone, guests, notes, artist_message, decided_at, google_event_id, calendar_sync_failed, calendar_mismatch, created_at";
 
 /** The jsonb returned by change_booking_time (migration 0005). */
 export function parseChangeTimeResult(value: unknown): ChangeTimeDbResult {

@@ -9,8 +9,18 @@ import { updateSettingsArgs, type SettingsStore } from "@/lib/admin-settings";
 import { createAvailabilityService, type AvailabilityData, type StoredBooking } from "@/lib/availability-service";
 import { createCalendarHealth, type CalendarStatusStore } from "@/lib/calendar-health";
 import { createBookingService, type BookingStore } from "@/lib/bookings";
-import { BOOKING_ID_PROPERTY, CalendarError, type BookingEventInput, type CalendarReader, type CalendarWriter } from "@/lib/calendar";
 import {
+  BOOKING_ID_PROPERTY,
+  CalendarError,
+  type AppEvent,
+  type BookingEventInput,
+  type CalendarReader,
+  type CalendarWriter,
+  type GigsEventLister,
+} from "@/lib/calendar";
+import { createHourlyJob, type CronStore } from "@/lib/cron";
+import {
+  calendarMismatchJson,
   createBookingRequestArgs,
   mapActRow,
   mapAdminBookingRow,
@@ -90,7 +100,7 @@ export function sqlBookingStore(db: SqlClient): BookingStore {
       return rows.map((row) => mapBookingDetailsRow(row, row.act_ids as string[]));
     },
     async setCalendarEvent(id, eventId) {
-      await db.query("update bookings set google_event_id = $2, calendar_sync_failed = false where id = $1", [id, eventId]);
+      await db.query("update bookings set google_event_id = $2, calendar_sync_failed = false, calendar_mismatch = null where id = $1", [id, eventId]);
     },
     async markCalendarSyncFailed(id) {
       await db.query("update bookings set calendar_sync_failed = true where id = $1", [id]);
@@ -154,6 +164,56 @@ export function sqlAdminBookingStore(db: SqlClient): AdminBookingStore {
   };
 }
 
+/** The hourly job's store of lib/cron-data.ts, on the test database. */
+export function sqlCronStore(db: SqlClient): CronStore {
+  const admin = sqlAdminBookingStore(db);
+  const toBooking = (row: Record<string, unknown>) => mapAdminBookingRow(row, row.act_ids as string[]);
+  const ids = (v: unknown) => (Array.isArray(v) ? v.map(String) : []);
+  return {
+    getBookings: admin.getBookings,
+    setCalendarEvent: admin.setCalendarEvent,
+    markCalendarSyncFailed: admin.markCalendarSyncFailed,
+    async startJob(name, leaseSeconds) {
+      const { rows } = await db.query<{ r: string | null }>("select start_job($1, $2)::text as r", [name, leaseSeconds]);
+      return rows[0].r ?? null;
+    },
+    async finishJob(name, runId, report) {
+      await db.query("select finish_job($1, $2::uuid, $3::jsonb)", [name, runId, JSON.stringify(report)]);
+    },
+    async expireLapsed(limit) {
+      const { rows } = await db.query<{ r: unknown }>("select expire_lapsed_bookings($1) as r", [limit]);
+      return ids(rows[0].r);
+    },
+    async needingCalendarSync(now, limit) {
+      const { rows } = await db.query<{ r: unknown }>("select bookings_needing_calendar_sync($1, $2) as r", [now.toUTC().toISO(), limit]);
+      return ids(rows[0].r);
+    },
+    async getAdminBookings(bookingIds) {
+      if (bookingIds.length === 0) return [];
+      const { rows } = await db.query<Record<string, unknown>>(`${ADMIN_SELECT} where b.id = any($1::uuid[])`, [bookingIds]);
+      return rows.map(toBooking);
+    },
+    async compareCandidates(now) {
+      const { rows } = await db.query<Record<string, unknown>>(
+        `${ADMIN_SELECT} where (b.status in ('pending', 'accepted') and b.ends_at > $1) or b.calendar_mismatch is not null`,
+        [now.toUTC().toISO()],
+      );
+      return rows.map(toBooking);
+    },
+    async setCalendarMismatch(id, mismatch) {
+      const json = calendarMismatchJson(mismatch);
+      await db.query("update bookings set calendar_mismatch = $2::jsonb where id = $1", [id, json ? JSON.stringify(json) : null]);
+    },
+    async deleteFinishedBefore(cutoff) {
+      const { rows } = await db.query<{ code: string }>(
+        "delete from bookings where status in ('declined', 'expired', 'cancelled') and ends_at < $1 returning code",
+        [cutoff.toUTC().toISO()],
+      );
+      return rows.map((r) => r.code);
+    },
+  };
+}
+
 export function sqlCalendarStatusStore(db: SqlClient): CalendarStatusStore {
   return {
     async recordFailure(kind, calendarId, now) {
@@ -185,7 +245,7 @@ export function sqlSettingsStore(db: SqlClient, data: AvailabilityData): Setting
 }
 
 /** Google Calendar stand-in: hand-made busy events, plus the events the app writes. */
-export class FakeCalendar implements CalendarReader, CalendarWriter {
+export class FakeCalendar implements CalendarReader, CalendarWriter, GigsEventLister {
   blocking: Interval[] = [];
   handMade: Interval[] = [];
   events = new Map<string, { calendarId: string; input: BookingEventInput }>();
@@ -194,6 +254,12 @@ export class FakeCalendar implements CalendarReader, CalendarWriter {
   /** Makes every read fail, e.g. a revoked share (edge case 11). */
   failReads: CalendarError | null = null;
   updated: string[] = [];
+  /** Events the artist deleted in Google: still listed as "cancelled", as Google does for a while. */
+  deletedInGoogle = new Set<string>();
+  /** Makes listing the Gigs calendar's events fail (hourly job, task 3). */
+  failList: CalendarError | null = null;
+  /** Every create, update and delete call, to check that a run did nothing. */
+  writeCalls = 0;
   reads = 0;
   private next = 1;
 
@@ -207,21 +273,55 @@ export class FakeCalendar implements CalendarReader, CalendarWriter {
     // App-created events (bookingId property) never block; only hand-made ones do.
     return this.handMade.filter((b) => b.start < range.end && range.start < b.end);
   }
+  async listAppEvents(_calendarId: string, range: Interval): Promise<AppEvent[]> {
+    if (this.failList) throw this.failList;
+    const out: AppEvent[] = [];
+    for (const [id, { input }] of this.events) {
+      if (!(input.start < range.end && range.start < input.end)) continue;
+      out.push({
+        id,
+        bookingId: input.bookingId,
+        status: this.deletedInGoogle.has(id) ? "cancelled" : input.confirmed ? "confirmed" : "tentative",
+        start: input.start,
+        end: input.end,
+      });
+    }
+    return out;
+  }
+  /** The artist moves an event in Google. */
+  moveInGoogle(eventId: string, start: DateTime, end: DateTime) {
+    const e = this.events.get(eventId)!;
+    this.events.set(eventId, { ...e, input: { ...e.input, start, end } });
+  }
+  /** The artist deletes an event in Google: updates now fail with "not found"; listing shows it cancelled. */
+  deleteInGoogle(eventId: string) {
+    this.deletedInGoogle.add(eventId);
+  }
+  /** An app event Google has that the database does not point to (a second copy, a leftover). */
+  addStrayEvent(bookingId: string, start: DateTime, end: DateTime, confirmed = false): string {
+    const id = `evt${this.next++}`;
+    this.events.set(id, { calendarId: GIGS_CALENDAR, input: { bookingId, confirmed, title: "stray", start, end, zone: "Europe/Skopje", location: "", description: "" } });
+    return id;
+  }
   async createBookingEvent(calendarId: string, input: BookingEventInput) {
+    this.writeCalls++;
     if (this.failWrites) throw this.failWrites;
     const id = `evt${this.next++}`;
     this.events.set(id, { calendarId, input });
     return id;
   }
   async updateBookingEvent(calendarId: string, eventId: string, input: BookingEventInput) {
+    this.writeCalls++;
     if (this.failWrites) throw this.failWrites;
-    if (!this.events.has(eventId)) throw new CalendarError("Event not found", "not_found", calendarId);
+    if (!this.events.has(eventId) || this.deletedInGoogle.has(eventId)) throw new CalendarError("Event not found", "not_found", calendarId);
     this.events.set(eventId, { calendarId, input });
     this.updated.push(eventId);
   }
   async deleteEvent(calendarId: string, eventId: string) {
+    this.writeCalls++;
     if (this.failWrites) throw this.failWrites;
     this.events.delete(eventId);
+    this.deletedInGoogle.delete(eventId);
     this.deleted.push(eventId);
   }
   /** The bookingId property as Google would store it. */
@@ -279,9 +379,24 @@ export async function bookingEnv(t: TestDb, options: { now?: () => DateTime } = 
     log: (line) => logs.push(line),
   });
 
+  const cronStore = sqlCronStore(t.db);
+  const job = createHourlyJob({
+    store: cronStore,
+    calendar,
+    events: calendar,
+    loadConfig: () => data.loadConfig(),
+    sendEmail,
+    appUrl: APP_URL,
+    health,
+    now: options.now,
+    log: (line) => logs.push(line),
+  });
+
   return {
     db: t.db,
     data,
+    job,
+    cronStore,
     store,
     calendar,
     mailbox,
