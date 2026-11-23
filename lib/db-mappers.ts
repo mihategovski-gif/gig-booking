@@ -5,6 +5,7 @@ import type { BookingStatus, Interval } from "./availability";
 import type { AdminBooking, CalendarMismatch, ChangeTimeDbResult } from "./admin-bookings";
 import type { CalendarStatus } from "./calendar-health";
 import type { InsertResult, NewBookingRow, StoredBookingDetails } from "./bookings";
+import type { AdminReview, PublicReview, ReviewLinkBooking, ReviewStats, SubmitResult } from "./reviews";
 import type { Act, BookableHours, Settings } from "./types";
 
 type Row = Record<string, unknown>;
@@ -217,3 +218,95 @@ export function mapCalendarStatusRow(row: Row | null | undefined): CalendarStatu
     lastFailureAt: ts(row?.last_failure_at),
   };
 }
+
+// ---------------------------------------------------------------------------
+// Reviews (milestone 8)
+// ---------------------------------------------------------------------------
+
+const tsOf = (v: unknown): DateTime => {
+  const dt = v instanceof Date ? DateTime.fromJSDate(v) : DateTime.fromISO(String(v).replace(" ", "T"), { setZone: true });
+  if (!dt.isValid) throw new Error("Unexpected timestamp");
+  return dt.toUTC();
+};
+
+/** A bookings row found by its review token hash, plus its act ids and whether it has a review. */
+export function mapReviewLinkRow(row: Row, actIds: string[], hasReview: boolean): ReviewLinkBooking {
+  return {
+    id: String(row.id),
+    code: String(row.code),
+    status: String(row.status) as BookingStatus,
+    locale: row.locale === "en" ? "en" : "mk",
+    actIds,
+    start: tsOf(row.starts_at),
+    end: tsOf(row.ends_at),
+    eventType: String(row.event_type),
+    venueName: String(row.venue_name),
+    clientName: String(row.client_name),
+    hasReview,
+  };
+}
+
+/**
+ * A reviews row with its booking's columns alongside (flat: code,
+ * client_name, event_type, starts_at, ends_at) and the booking's act ids.
+ */
+export function mapAdminReviewRow(row: Row, actIds: string[]): AdminReview {
+  const status = String(row.status);
+  return {
+    id: String(row.id),
+    bookingId: String(row.booking_id),
+    code: String(row.code),
+    rating: num(row.rating),
+    body: String(row.body),
+    displayName: String(row.display_name),
+    status: status === "approved" || status === "hidden" ? status : "pending",
+    artistReply: row.artist_reply == null ? null : String(row.artist_reply),
+    createdAt: tsOf(row.created_at),
+    decidedAt: row.decided_at == null ? null : tsOf(row.decided_at),
+    clientName: String(row.client_name),
+    eventType: String(row.event_type),
+    start: tsOf(row.starts_at),
+    end: tsOf(row.ends_at),
+    actIds,
+  };
+}
+
+/** A published_reviews row (migration 0007 adds gig_starts_at). */
+export function mapPublicReviewRow(row: Row): PublicReview {
+  return {
+    id: String(row.id),
+    rating: num(row.rating),
+    body: String(row.body),
+    displayName: String(row.display_name),
+    artistReply: row.artist_reply == null ? null : String(row.artist_reply),
+    createdAt: tsOf(row.created_at),
+    eventType: String(row.event_type),
+    gigStart: tsOf(row.gig_starts_at ?? row.gig_month),
+    actIds: Array.isArray(row.act_ids) ? row.act_ids.map(String) : [],
+  };
+}
+
+/** The review_stats row. */
+export function mapReviewStatsRow(row: Row | null | undefined): ReviewStats {
+  const count = row?.review_count == null ? 0 : num(row.review_count);
+  return { count, average: count > 0 && row?.average_rating != null ? Math.round(num(row.average_rating) * 10) / 10 : null };
+}
+
+/** The jsonb returned by submit_review (migration 0007). */
+export function parseSubmitReviewResult(value: unknown): SubmitResult {
+  const v = (typeof value === "string" ? JSON.parse(value) : value) as Record<string, unknown> | null;
+  switch (v?.result) {
+    case "created":
+      return { result: "created", id: String(v.id) };
+    case "exists":
+    case "invalid":
+      return { result: v.result };
+    default:
+      throw new Error("Unexpected result from submit_review");
+  }
+}
+
+/** Columns admin reads for a review, for Supabase selects (the booking's columns are embedded). */
+export const ADMIN_REVIEW_SELECT =
+  "id, booking_id, rating, body, display_name, status, artist_reply, created_at, decided_at, " +
+  "bookings!inner(code, client_name, event_type, starts_at, ends_at, booking_acts(act_id))";

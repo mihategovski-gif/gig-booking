@@ -9,6 +9,7 @@
     "switchTo": "Македонски",
     "nav": "Main menu",
     "acts": "Acts",
+    "reviews": "Reviews",
     "checkAvailability": "Check availability",
     "skipToContent": "Skip to content"
   },
@@ -30,7 +31,10 @@
       "other": "[ACT DESCRIPTION]"
     },
     "bookAct": "Book {act}",
-    "actsLoadError": "The acts can’t be shown right now."
+    "actsLoadError": "The acts can’t be shown right now.",
+    "reviewsLabel": "Reviews",
+    "reviewsHeading": "What clients say",
+    "allReviews": "All reviews"
   },
   "Book": {
     "metaTitle": "Book a DJ or pianist · [ARTIST NAME]",
@@ -199,6 +203,22 @@
       "new": "New time",
       "statusLink": "View your booking",
       "contact": "If the new time does not suit you, reply to this message or call."
+    },
+    "reviewRequest": {
+      "subject": "How was your event? · {date}",
+      "intro": "Thank you for having [ARTIST NAME] at your event. If you have a minute, we would love to hear how it went.",
+      "link": "Leave a review",
+      "private": "This link is just for you and works once, until {deadline}.",
+      "public": "Your review appears on the website after the artist has read it, with the name you choose. Your email, phone number and venue address are never shown."
+    },
+    "newReview": {
+      "subject": "New review: {rating}/5 from {name}",
+      "intro": "A client has left a review.",
+      "rating": "Rating",
+      "displayName": "Name shown",
+      "body": "Review",
+      "adminLink": "Open the reviews in admin",
+      "adminNote": "The link opens admin, where you need to sign in. The link itself does not approve anything."
     }
   },
   "CalendarEvent": {
@@ -213,7 +233,8 @@
     "privacy": "Privacy",
     "social": "Social media",
     "external": "(opens another site)",
-    "copyright": "© {year} [ARTIST NAME]"
+    "copyright": "© {year} [ARTIST NAME]",
+    "socialPlaceholder": "[SOCIAL MEDIA LINKS]"
   },
   "Status": {
     "metaTitle": "Your booking request · [ARTIST NAME]",
@@ -264,7 +285,7 @@
     "metaDescription": "What this booking site stores about you, why, who else handles it and for how long.",
     "label": "Privacy",
     "heading": "Your details and this site",
-    "updated": "Last updated: 19 November 2026",
+    "updated": "Last updated: 23 November 2026",
     "intro": "This page explains, in plain words, what this website stores about you when you send a booking request, why, who else handles it and how long it is kept. “We” means [ARTIST NAME].",
     "who": {
       "heading": "Who is responsible",
@@ -277,11 +298,13 @@
       "event": "the type of event, the venue name and address, the number of guests and your notes;",
       "booking": "the acts, date, start time and length you chose, and the language you used on the site;",
       "record": "the request code, when you sent the request, its status, and any message the artist writes back to you.",
+      "review": "if you leave a review after your gig: your rating, your text and the name you choose to show with it.",
       "nothingElse": "We do not ask for anything else, and you do not need an account."
     },
     "why": {
       "heading": "Why we store it",
       "body": "We use these details only to handle your request: to hold the time for you, to answer you, to confirm, move or cancel the gig, and to contact you about it. We use them because you asked for a booking and agreed to this when you sent the form.",
+      "reviews": "About a day after a confirmed gig we email you a private link to leave a review. Leaving one is up to you. A review is published on this site only after the artist has read it, with the name you chose, the type of event, the act and the month of the gig; never your email, phone number or venue address. The artist may add a public reply, or take a review off the site, but cannot change what you wrote.",
       "never": "We do not use your details for advertising, we do not send newsletters, and we do not sell your details or give them to anyone for their own use."
     },
     "others": {
@@ -298,6 +321,7 @@
       "pending": "A request that is waiting for an answer holds the time for at most {hours, plural, one {# hour} other {# hours}}, and never later than 24 hours before the gig. Then it lapses.",
       "finished": "Requests that were not accepted, that lapsed or that were cancelled are deleted automatically {months, plural, one {# month} other {# months}} after the date of the gig. Their calendar entries are deleted straight away.",
       "accepted": "Confirmed gigs are kept, with their calendar entry, as a record of the artist’s work. If you want yours deleted, ask us.",
+      "reviews": "A review is kept as long as its gig is kept. If you want yours taken off the site or deleted, ask us.",
       "emails": "Emails about your request stay in your mailbox and the artist’s. The email service keeps a copy for a short time, as its own rules set.",
       "ip": "To stop the form being misused, the site counts the requests sent from each IP address for one hour. This count is kept only in the server’s memory and is never saved."
     },
@@ -313,6 +337,68 @@
     "changes": {
       "heading": "Changes to this page",
       "body": "If we change how we handle your details, we update this page and the date at the top."
+    }
+  },
+  "Reviews": {
+    "metaTitle": "Reviews · [ARTIST NAME]",
+    "metaDescription": "What clients say about [ARTIST NAME] as a DJ and pianist at weddings, parties and events.",
+    "label": "Reviews",
+    "heading": "What clients say",
+    "intro": "Reviews from clients after their event. Every review comes from a real booking.",
+    "average": "{average} out of 5",
+    "count": "{count, plural, one {# review} other {# reviews}}",
+    "stars": "{rating} out of 5 stars",
+    "none": "No reviews yet.",
+    "loadError": "The reviews can’t be shown right now. Please try again a little later.",
+    "reply": "Reply from the artist",
+    "socialHeading": "Follow along",
+    "socialIntro": "Videos, photos and news from recent gigs.",
+    "list": "Reviews"
+  },
+  "Review": {
+    "metaTitle": "Leave a review · [ARTIST NAME]",
+    "metaDescription": "Tell others how your event with [ARTIST NAME] went.",
+    "label": "Review",
+    "heading": "How was your event?",
+    "intro": "Thank you for booking [ARTIST NAME]. Your review helps other people choose.",
+    "gig": "Your gig",
+    "acts": "Act",
+    "date": "Date",
+    "eventType": "Type of event",
+    "venue": "Venue",
+    "rating": "Your rating",
+    "starLabel": "{rating, plural, one {# star} other {# stars}} of 5",
+    "ratingWords": {
+      "1": "Poor",
+      "2": "Fair",
+      "3": "Good",
+      "4": "Very good",
+      "5": "Excellent"
+    },
+    "body": "Your review",
+    "bodyHint": "What was it like? Up to 1,000 characters.",
+    "counter": "{count} of {max} characters",
+    "displayName": "Name shown with your review",
+    "displayNameHint": "We suggest your first name and the first letter of your surname. You can change it.",
+    "publicNote": "Your review appears on the website after the artist has read it, with the name above and the type of event, the act and the month of the gig. Your email, phone number and venue address are never shown. You can send one review, and you cannot change it afterwards.",
+    "honeypot": "Website (leave empty)",
+    "submit": "Send review",
+    "sending": "Sending…",
+    "thanksHeading": "Thank you!",
+    "thanks": "Your review has been sent. It appears on the website once the artist has read it.",
+    "seeReviews": "See the reviews",
+    "usedHeading": "Review already sent",
+    "used": "A review has already been sent with this link. Thank you!",
+    "invalidHeading": "This link doesn’t work",
+    "invalid": "This review link is not valid, or it is too old. If you think this is a mistake, please get in touch at [CONTACT EMAIL].",
+    "loadError": "This page can’t be loaded right now. Please try again in a moment.",
+    "errors": {
+      "rating": "Choose 1 to 5 stars.",
+      "body": "Write a few words (up to 1,000 characters).",
+      "displayName": "Enter a name (up to 60 characters).",
+      "summary": "Please check the marked fields.",
+      "tooMany": "Too many attempts. Please try again in an hour.",
+      "generic": "Your review could not be sent. Please try again in a moment."
     }
   }
 }

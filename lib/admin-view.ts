@@ -7,6 +7,8 @@ import mk from "@/messages/mk.json";
 import { adminBookingJson, type AdminBookingJson } from "./admin-api";
 import type { AdminBooking } from "./admin-bookings";
 import { bookingFormatter } from "./email-templates";
+import type { AdminReview } from "./reviews";
+import { adminReviewJson, type AdminReviewJson } from "./reviews-api";
 import type { Act } from "./types";
 
 export const adminT = createTranslator({ locale: "mk", messages: mk, namespace: "Admin" });
@@ -90,5 +92,24 @@ export function splitGigs(bookings: AdminBooking[], now: DateTime) {
     syncFailed: bookings.filter((b) => b.calendarSyncFailed),
     /** Bookings whose Gigs calendar event was changed in Google (hourly job, task 3), soonest first. */
     mismatched: bookings.filter((b) => b.calendarMismatch).sort((a, b) => a.start.toMillis() - b.start.toMillis()),
+  };
+}
+
+export interface ReviewView extends AdminReviewJson {
+  statusLabel: string;
+  gigLabel: string;
+  actsLabel: string;
+  receivedLabel: string;
+}
+
+/** One review for the admin Reviews page. */
+export function reviewView(r: AdminReview, ctx: { zone: string; acts: Pick<Act, "id" | "nameMk" | "nameEn">[] }): ReviewView {
+  const f = bookingFormatter("mk", ctx);
+  return {
+    ...adminReviewJson(r),
+    statusLabel: adminT(`reviews.status.${r.status}`),
+    gigLabel: `${f.dateLong(r.start)}, ${f.timeRange(r.start, r.end)}`,
+    actsLabel: f.acts(r.actIds),
+    receivedLabel: f.dateAtTime(r.createdAt),
   };
 }

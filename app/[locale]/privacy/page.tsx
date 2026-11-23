@@ -51,6 +51,7 @@ async function HowLong({ locale }: { locale: Locale }) {
       <li>{t("pending", { hours })}</li>
       <li>{t("finished", { months })}</li>
       <li>{t("accepted")}</li>
+      <li>{t("reviews")}</li>
       <li>{t("emails")}</li>
       <li>{t("ip")}</li>
     </ul>
@@ -83,12 +84,14 @@ export default async function PrivacyPage({ params }: PageProps<"/[locale]/priva
             <li>{t("what.event")}</li>
             <li>{t("what.booking")}</li>
             <li>{t("what.record")}</li>
+            <li>{t("what.review")}</li>
           </ul>
           <p>{t("what.nothingElse")}</p>
         </Section>
 
         <Section id="why" heading={t("why.heading")}>
           <p>{t("why.body")}</p>
+          <p>{t("why.reviews")}</p>
           <p>{t("why.never")}</p>
         </Section>
 

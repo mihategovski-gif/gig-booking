@@ -24,6 +24,7 @@ const explode = (name: string) =>
     },
   );
 vi.mock("@/lib/admin-data", () => explode("admin-data"));
+vi.mock("@/lib/reviews-data", () => explode("reviews-data"));
 vi.mock("@/lib/availability-data", () => ({ ...explode("availability-data"), appUrl: () => "http://localhost:3000" }));
 
 const ADMIN = "artist@example.test";

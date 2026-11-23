@@ -94,3 +94,41 @@ export async function expectNoAxeViolations(page: Page): Promise<void> {
   );
   expect(summary, summary.join("\n")).toEqual([]);
 }
+
+// ---------------------------------------------------------------------------
+// Taking turns between test files (separate worker processes)
+// ---------------------------------------------------------------------------
+
+/**
+ * Waits until no other test holds `name`, then holds it until `release()` is
+ * called. The tests that run the hourly job on the real database take turns,
+ * so one run never finishes another test's set-up (or meets its lease). A
+ * lock older than 10 minutes is from a crashed run and is taken over.
+ */
+export async function takeTurn(name: string, waitMs = 240_000): Promise<() => void> {
+  const { mkdirSync, openSync, closeSync, statSync, unlinkSync } = await import("node:fs");
+  const path = await import("node:path");
+  const file = path.join(process.cwd(), ".playwright", `${name}.lock`);
+  mkdirSync(path.dirname(file), { recursive: true });
+  const deadline = Date.now() + waitMs;
+  for (;;) {
+    try {
+      closeSync(openSync(file, "wx"));
+      return () => {
+        try {
+          unlinkSync(file);
+        } catch {
+          // already gone
+        }
+      };
+    } catch {
+      try {
+        if (Date.now() - statSync(file).mtimeMs > 10 * 60_000) unlinkSync(file);
+      } catch {
+        // released meanwhile
+      }
+      if (Date.now() > deadline) throw new Error(`Waited too long for "${name}"`);
+      await new Promise((r) => setTimeout(r, 500));
+    }
+  }
+}

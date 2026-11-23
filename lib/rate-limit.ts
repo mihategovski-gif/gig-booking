@@ -6,6 +6,9 @@
 /** POST /api/bookings: 5 requests per IP per hour [DEFAULT]. */
 export const BOOKING_RATE_LIMIT = { limit: 5, windowMs: 60 * 60 * 1000 } as const;
 
+/** POST /api/review/[token]: "rate limited like bookings" (plan section 8.1), counted separately. */
+export const REVIEW_RATE_LIMIT = { limit: 5, windowMs: 60 * 60 * 1000 } as const;
+
 export interface RateLimiter {
   /** Counts one request for `key`. Returns false when the limit is already reached (the request is not counted). */
   hit(key: string): boolean;

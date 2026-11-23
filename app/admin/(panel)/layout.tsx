@@ -1,5 +1,6 @@
-// Admin screens behind sign-in: sidebar (Requests with count, Gigs, Settings,
-// calendar connection status, sign out) and the "calendar access lost" banner.
+// Admin screens behind sign-in: sidebar (Requests with count, Gigs, Reviews
+// with count, Settings, calendar connection status, sign out) and the
+// "calendar access lost" banner.
 // Everything that reads data streams in behind Suspense and renders nothing
 // without the admin's session; each page checks the session itself too.
 import { Suspense } from "react";
@@ -10,6 +11,7 @@ import { calendarStatusStore, livePendingCount } from "@/lib/admin-data";
 import { isAdminSession } from "@/lib/admin-session";
 import { adminT } from "@/lib/admin-view";
 import { supabaseAvailabilityData } from "@/lib/availability-data";
+import { pendingReviewCount } from "@/lib/reviews-data";
 
 async function PendingCount() {
   if (!(await isAdminSession())) return null;
@@ -17,6 +19,17 @@ async function PendingCount() {
   if (count === 0) return null;
   return (
     <span className="rounded-full bg-accent px-2 text-sm font-semibold text-bg" aria-label={adminT("nav.pendingCount", { count })}>
+      {count}
+    </span>
+  );
+}
+
+async function ReviewCount() {
+  if (!(await isAdminSession())) return null;
+  const count = await pendingReviewCount().catch(() => 0);
+  if (count === 0) return null;
+  return (
+    <span className="rounded-full bg-accent px-2 text-sm font-semibold text-bg" aria-label={adminT("nav.pendingReviews", { count })}>
       {count}
     </span>
   );
@@ -63,6 +76,11 @@ export default function PanelLayout({ children }: { children: React.ReactNode })
             pendingCount={
               <Suspense fallback={null}>
                 <PendingCount />
+              </Suspense>
+            }
+            reviewCount={
+              <Suspense fallback={null}>
+                <ReviewCount />
               </Suspense>
             }
           />

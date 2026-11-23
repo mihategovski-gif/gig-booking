@@ -15,7 +15,7 @@ import { DateTime } from "luxon";
 import type { JobReport } from "../../lib/cron";
 import { calendarApi } from "../../lib/calendar";
 import { adminDb, appEventsFor, deleteBookingByCode, findBooking, gigsCalendarId } from "../../scripts/bookings/booking-tools";
-import { ADMIN_EMAIL, DEPLOYED, expectNoAxeViolations, freeDate, outboxEmails, readOutbox, signInAsAdmin } from "./helpers";
+import { ADMIN_EMAIL, DEPLOYED, expectNoAxeViolations, freeDate, outboxEmails, readOutbox, signInAsAdmin, takeTurn } from "./helpers";
 
 const ZONE = "Europe/Skopje";
 const MONTHS_AHEAD = 5; // booking-live uses 3 and admin-live 4; they may run at the same time
@@ -114,6 +114,8 @@ async function state(codes: string[]) {
 
 test("the hourly job expires holds, retries calendar writes, flags Google changes and deletes old requests; a second run changes nothing", async ({ page, request }, testInfo) => {
   test.skip(testInfo.project.name !== "desktop", "Books real slots, so it runs once (desktop project)");
+  // review-live.spec.ts runs the job too: one at a time, so neither run does the other's work.
+  const release = await takeTurn("hourly-job");
   const startedAt = new Date(Date.now() - 5_000).toISOString();
   const codes: string[] = [];
 
@@ -239,14 +241,18 @@ test("the hourly job expires holds, retries calendar writes, flags Google change
     await expect(page.getByRole("heading", { level: 1 })).toHaveText("Request lapsed");
     await expect(page.getByRole("link", { name: "Choose another date" })).toBeVisible();
   } finally {
-    // Delete every booking this test made, with any Gigs calendar event carrying its id.
-    const { data } = await adminDb().from("bookings").select("code").gte("created_at", startedAt).like("client_name", `${TEST_NAME} %`);
-    for (const { code } of data ?? []) if (!codes.includes(code)) codes.push(code);
-    for (const c of codes) {
-      const booking = await findBooking(c);
-      await deleteBookingByCode(c);
-      if (booking) expect(await appEventsFor(booking.id, await gigsCalendarId())).toEqual([]);
-      expect(await findBooking(c)).toBeNull();
+    try {
+      // Delete every booking this test made, with any Gigs calendar event carrying its id.
+      const { data } = await adminDb().from("bookings").select("code").gte("created_at", startedAt).like("client_name", `${TEST_NAME} %`);
+      for (const { code } of data ?? []) if (!codes.includes(code)) codes.push(code);
+      for (const c of codes) {
+        const booking = await findBooking(c);
+        await deleteBookingByCode(c);
+        if (booking) expect(await appEventsFor(booking.id, await gigsCalendarId())).toEqual([]);
+        expect(await findBooking(c)).toBeNull();
+      }
+    } finally {
+      release();
     }
   }
 });

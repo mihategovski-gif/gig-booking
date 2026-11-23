@@ -35,7 +35,8 @@ Stop the dev server with Ctrl+C.
 | `npm run calendar:check` | Tests reading the blocking calendars and writing to the Gigs calendar; removes its test event |
 | `npm run email:check` | Sends one test email to `ADMIN_EMAIL` through Resend and says whether it was accepted |
 | `npm run cron:hourly` | Runs the hourly job once, here on your computer, with `.env.local` (same database, calendar and email as the site; no dev server needed). `-- --url https://your-site` asks that site to run it instead (needs `CRON_SECRET`). See "Hourly job" |
-| `npm run booking:delete -- <CODE>` | Deletes one test booking by its code, with its event on the Gigs calendar. For test requests only: a real request should be declined or cancelled in admin, so the client is told |
+| `npm run booking:delete -- <CODE>` | Deletes one test booking by its code, with its event on the Gigs calendar and its review. For test requests only: a real request should be declined or cancelled in admin, so the client is told |
+| `npm run review:demo -- --email <you>` | Creates one test gig, accepted and over two days ago, with you as the client, so you can try leaving a review (see "Reviews"). Add `--en` for English |
 
 There is deliberately no reset or drop command. Schema changes go in a new file such as `supabase/migrations/0002_add_something.sql`; never edit an applied one.
 
@@ -93,7 +94,7 @@ To send to everyone: Resend > Domains > Add domain, add the DNS records it shows
 
 **Emails in tests.** Unit and integration tests use a fake mailbox. `npm run test:e2e` starts its own dev server with `EMAIL_OUTBOX_FILE` set, which makes the site append each email (recipient, subject, text, HTML) to `.playwright/email-outbox.jsonl` instead of sending it; the tests read that file and check the content. A production build ignores `EMAIL_OUTBOX_FILE`, so it can never swallow real emails. Only `npm run test:e2e:real-email` sends real emails (three, to `ADMIN_EMAIL`), and only when you run it.
 
-Two end-to-end tests use the real database and Gigs calendar with made-up `example.com` clients: two browsers asking for the same time three months ahead at the same moment (milestone 5), and the artist accepting, declining, moving and cancelling requests four months ahead (milestone 6). Each deletes its bookings and calendar events at the end, also when a check fails.
+Four end-to-end tests use the real database and Gigs calendar with made-up `example.com` clients: two browsers asking for the same time three months ahead at the same moment (milestone 5), the artist accepting, declining, moving and cancelling requests four months ahead (milestone 6), the hourly job five months ahead (milestone 7), and reviews of past test gigs (milestone 8). Each deletes its bookings, reviews and calendar events at the end, also when a check fails.
 
 ## Admin
 
@@ -121,14 +122,15 @@ Sign-in emails are sent by Supabase (Authentication > Emails), not Resend. Supab
 
 ## Hourly job
 
-`POST /api/cron/hourly` runs the scheduled job (plan section 12). In this milestone it does four things, in this order:
+`POST /api/cron/hourly` runs the scheduled job (plan section 12). It does five things, in this order:
 
 1. **Expires lapsed requests**: a pending request whose hold has run out becomes "expired", its event on the Gigs calendar is deleted and the client gets "Your request has lapsed" with a link to book again.
 2. **Retries calendar writes** that failed (Google down, for example), and finishes ones a server stopped halfway: creates a missing event, confirms an accepted gig's event, deletes the event of a declined, expired or cancelled request.
 3. **Compares the Gigs calendar with the bookings.** If the artist deleted or moved one of the site's events directly in Google, or there is a site event that should not be there, admin shows it: a red box on **Свирки** (what changed, and what to do) and a line on the request card. The site never copies changes back from Google. The flag goes away by itself once the event matches again (fixed in Google, or rewritten by Change time or Accept).
-4. **Deletes old finished requests**: declined, expired and cancelled requests whose gig is more than 12 months past (Settings, "Барања што не се одржаа се бришат по (месеци)"). Accepted gigs are kept.
+4. **Sends review requests**: for each accepted gig with an email address that ended at least 24 hours ago and has had no request yet, it emails the client a private review link (see "Reviews"). Gigs whose link would already have stopped working (over 60 days ago) are skipped, as are declined, expired and cancelled requests. If the email cannot be sent, the request is undone and the next run tries again.
+5. **Deletes old finished requests**: declined, expired and cancelled requests whose gig is more than 12 months past (Settings, "Барања што не се одржаа се бришат по (месеци)"). Accepted gigs are kept.
 
-Review requests (milestone 8) and deleting old enquiries (milestone 10) are added with those features. Every step is safe to repeat: a second run straight after the first finds nothing to do and changes nothing. Two runs never overlap; a run that finds another one working stops with "already running".
+Deleting old enquiries (plan task 6) is added with enquiries in milestone 10. Every step is safe to repeat: a second run straight after the first finds nothing to do and changes nothing. Two runs never overlap; a run that finds another one working stops with "already running".
 
 **On the live site** Netlify calls it every hour (`netlify/functions/hourly.mts`). Scheduled functions only run on the published site, so locally nothing runs by itself.
 
@@ -144,11 +146,12 @@ It runs the job right here against the database and calendar in `.env.local` (yo
   1. Expire lapsed requests: 1 expired (Q2C8RXDWKN)
   2. Retry calendar writes: 0 fixed, 0 still failing
   3. Compare the Gigs calendar: 3 upcoming booking(s) and 3 event(s) checked; 1 newly flagged (7TPH3M9FZA: moved), 0 cleared, 0 still flagged
+  4. Send review requests: 1 sent (K7M2Q9XWTA), 0 not sent, tried again next run
   5. Delete old finished requests: 0 deleted (declined, expired or cancelled, ended before 2025-11-19)
   Took 2.1 s. Nothing failed.
 ```
 
-Emails it sends are real, as on the live site. Add `-- --json` for the full report.
+Emails it sends are real, as on the live site ("your request has lapsed", review requests). Add `-- --json` for the full report.
 
 **`CRON_SECRET`** protects the route: without it (or with fewer than 32 characters) the route refuses every call. Make one with
 
@@ -160,7 +163,9 @@ and put the same value in `.env.local` and, in milestone 13, in Netlify's enviro
 
 ## Public pages
 
-- `/mk`, `/en`: home page. Act cards show each act's description from admin Settings > Настапи; empty descriptions show a placeholder. Gallery items and reviews join the home page in milestones 11 and 8; the top bar gets Gallery and Reviews links then.
+- `/mk`, `/en`: home page. Act cards show each act's description from admin Settings > Настапи; empty descriptions show a placeholder. Below them, the three newest approved reviews (the section is left out while there are none). Gallery items join the home page in milestone 11, and the top bar gets a Gallery link then.
+- `/mk/reviews`, `/en/reviews`: approved reviews, their average and count, and the social links.
+- `/mk/review/<link>`: the review form, opened only from the review-request email. Not indexed by search engines.
 - `/mk/booking/<CODE>`: the client's status page, linked from every email. Shows the status, the request, the artist's message and the email address used. Not indexed by search engines.
 - `/mk/privacy`, `/en/privacy`: the privacy page (see below). The hold time and the retention period on it come from Settings.
 
@@ -179,6 +184,9 @@ Text in brackets is content the artist has not given yet. All are in `messages/e
 | `[CONTACT EMAIL]` / `[Е-ПОШТА ЗА КОНТАКТ]` | Status page ("if this address is wrong"), privacy page (twice) |
 | `[CONTACT PHONE]` / `[ТЕЛЕФОН ЗА КОНТАКТ]` | Status page, privacy page |
 | `[LEGAL NAME]` / `[ПРАВНО ИМЕ]` | Privacy page, "Who is responsible" |
+| `[SOCIAL MEDIA LINKS]` / `[ЛИНКОВИ ДО СОЦИЈАЛНИТЕ МРЕЖИ]` | Footer and the reviews page, while no social links are set. Add them in admin Settings > Социјални мрежи (a name such as Instagram and the full `https://` address); the placeholder then disappears by itself |
+
+The review form also says `[CONTACT EMAIL]` / `[Е-ПОШТА ЗА КОНТАКТ]` for a link that does not work, and the review-request email names `[ARTIST NAME]`.
 
 `[ACT DESCRIPTION]` / `[ОПИС НА НАСТАПОТ]` is only for an act other than DJ and piano, so it is never shown today.
 
@@ -195,7 +203,27 @@ The page is written in plain words from what the site actually does. It is not l
 7. **"We will answer within one month"** for requests to see, correct or delete details.
 8. **The supervisory authority**: the page names the Personal Data Protection Agency (Агенција за заштита на личните податоци).
 9. **Read the Macedonian text** as a native speaker; it should say the same as the English.
-10. The date at the top ("Last updated: 19 November 2026") should change whenever the text does.
+10. The date at the top ("Last updated: 23 November 2026") should change whenever the text does.
+11. **Reviews** (added in milestone 8): the page says a review is published only after the artist reads it, with the chosen name, event type, act and month; that the artist may reply or take it down but not change it; and that a review is kept as long as its gig. Check that this is how you want to treat reviews, and whether publishing them needs anything more than the client sending the form (the form states plainly what is shown).
+
+## Reviews
+
+How it works (plan section 11):
+
+1. About a day after an accepted gig, the hourly job emails the client a private link (`/mk/review/...` or `/en/review/...`, in the client's language). Only gigs with an email get one; declined, expired and cancelled requests never do.
+2. The link works once, for 60 days after the gig (Settings, "Линкот за рецензија важи"), and only while the gig is still accepted. The database stores only a fingerprint (hash) of the link, so even someone reading the database cannot make a working link.
+3. The client chooses 1 to 5 stars, writes up to 1,000 characters and a display name (suggested: first name and last initial). You get an email "Нова рецензија" with a link to admin.
+4. In admin, **Рецензии** (the number shows how many wait): **Одобри** publishes it, **Сокриј** takes it off the site (and **Објави повторно** brings it back). A published review can get a public reply. Nobody can change the client's stars, text or name, not even admin; the database refuses it.
+5. Published reviews appear on `/mk/reviews` and `/en/reviews` (with the average and count of published reviews) and the newest three on the home page. Only the display name, event type, act and month of the gig are shown: never the email, phone or venue address.
+
+**Try it yourself** (until manual gigs exist in milestone 9, the site cannot make a past gig, so a script does):
+
+```
+npm run review:demo -- --email <the Resend account's address>
+npm run cron:hourly
+```
+
+The first command creates one test gig (DJ + piano, accepted, over two days ago, in Macedonian; add `--en` for English) with you as the client and prints its code. The second sends you the real review-request email ("Како помина вашиот настан?"). With `npm run dev` running, open the link in it, leave a review, then sign in at http://localhost:3000/admin/reviews and press **Одобри**. The review now shows on http://localhost:3000/mk/reviews and on http://localhost:3000/mk. Open the link again: it says a review was already sent. Finally delete the test gig and its review with `npm run booking:delete -- <CODE>`. Until the domain is verified in Resend, use the Resend account's own address, or the email is not delivered.
 
 ## Deployment
 
@@ -204,6 +232,27 @@ To be written by the agent in milestone 13.
 ## Decisions
 
 Decisions the agent made that the plan does not cover. Newest first.
+
+- 2026-11-23, milestone 8:
+  - **Task 4 (review requests)** runs between the calendar compare and the retention task. For each due gig it first *claims* the booking (stores the token's hash and `review_requested_at`, only if it is still accepted and has had no request), then sends the email; if the email fails, the claim is undone so the next run tries again with a new link. At most 25 per run, 4 emails at a time. The email's idempotency key includes the start of the hash, so a retry with a new link is never swallowed by Resend.
+  - A gig is due 24 hours after its **end** (as the plan says) and only while its link would still work: a gig that ended more than `review_link_days` ago gets no request at all, so switching the job on never mails very old clients. Manual gigs without an email are skipped (section 11, step 8).
+  - **Link validity**: the token's hash matches, no review exists, now is within `review_link_days` after the gig's end (the current setting, read when the link is used), **and the booking is still accepted**. A gig cancelled after its link went out can no longer be reviewed, in line with "cancelled bookings never receive a review request".
+  - Tokens are 32 random bytes as base64url (43 characters); the database stores the SHA-256 in hex. Anything that is not 43 such characters is refused without asking the database.
+  - **Saving a review** is one database function, `submit_review` (migration `0007`), which checks the link again in the same transaction as the insert and locks the booking row, so two sends at once give one review. Only the server key may run it (checked live: the publishable key is refused).
+  - `GET /api/review/[token]` returns the acts, start, end, event type and venue name, the display-name suggestion and when the link stops working; never contact details. `POST` answers 201, 400, 404 (link not valid), 409 (already reviewed), 429. The page itself tells "already sent" apart from "not valid", which tells the link's owner nothing new.
+  - The review form has the honeypot and its own rate limit (5 per IP per hour, in memory, like bookings). It has **no consent checkbox** (the plan lists only stars, text and name); instead a line above the button says exactly what is published and that a review cannot be changed. The stars are real radio buttons (arrow keys work), with the rating in words next to them.
+  - Display-name suggestion: the first word of the client's name and the first letter of the last word, upper-cased, with a full stop ("Ana P."). One-word names stay as they are. At most 60 characters.
+  - The artist's "new review" email (Macedonian) shows the stars, text, display name, gig code, client name, acts, date and event type, with a link to `/admin/reviews#review-<id>`.
+  - **Moderation**: Approve works on pending and hidden reviews ("Објави повторно" for hidden), Hide on pending and published ones; each sets `decided_at`. A public reply can be added to published reviews; an empty reply removes it. The sidebar shows the number of pending reviews.
+  - **Public data**: `GET /api/reviews` gives each review's id, rating, text, display name, reply, event type, acts and the gig's month (`YYYY-MM`), plus count and average (one decimal). Migration `0007` adds the gig's start as a last column of the `published_reviews` view, so the month is taken in the artist's timezone (the view's `gig_month` uses UTC). Only the month is ever shown.
+  - **Reviews page**: average with stars (rounded to whole stars; the number is also written out), count, cards (newest first), and the social links strip. With no reviews it says so. **Home page**: the three newest, with a link to all; the section is left out while there are none. The top bar has a Reviews link.
+  - **Social links** (owner's instruction: placeholders until real links are given): the links come from admin Settings as before; while none are set, the footer and the reviews page show `[SOCIAL MEDIA LINKS]` / `[ЛИНКОВИ ДО СОЦИЈАЛНИТЕ МРЕЖИ]` instead of nothing. Footer and reviews page share one component.
+  - Acts are now listed in the settings order everywhere (emails, calendar events, status and review pages), whatever order they were chosen or stored in. Before, a request for "piano, DJ" read "Piano + DJ" in some places.
+  - The review-request email gives the link's last day and time ("until Thursday, 12 August 2027 at 00:00"), since a gig ending at midnight would otherwise show a confusing date.
+  - The privacy page now covers reviews (what is stored, what is published, that the artist can reply or take a review down but not change it, how long it is kept); its date is 23 November 2026.
+  - `npm run review:demo -- --email <address>` creates one past accepted test gig so the owner can try the whole review flow before manual gigs exist (milestone 9). It is deleted with `npm run booking:delete`, which now also removes the review (database cascade).
+  - End-to-end: `tests/e2e/review-live.spec.ts` inserts past test bookings directly into the real database (no calendar events: past gigs get none), runs the job through the route, and deletes everything in an `afterEach` hook, so the clean-up also runs when the test times out (a timed-out run during development left six test bookings, which were deleted by code). The accessibility pass now covers `/mk/reviews`, `/en/reviews` and the review page with a link that does not work; the live test checks the form, the reviews page with a review, the home page and admin Reviews.
+  - The two live tests that run the hourly job (`cron-live` and `review-live`) now take turns through a lock file in `.playwright/` (`takeTurn` in `tests/e2e/helpers.ts`). In the first full run they ran at the same moment and the review test's job run deleted the milestone 7 test's old request before that test's own run could, so its check failed. A lock older than 10 minutes (a crashed run) is taken over.
 
 - 2026-11-19, milestone 7:
   - **Hourly job, tasks 1, 2, 3 and 5** (the "done when" list). Task 4 (review requests) comes with reviews in milestone 8 and task 6 (old closed enquiries) with enquiries in milestone 10, so neither is built against features that do not exist yet.

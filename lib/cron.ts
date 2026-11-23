@@ -1,16 +1,17 @@
 // The hourly job (plan section 12), called by POST /api/cron/hourly.
 //
-// Milestone 7 runs tasks 1, 2, 3 and 5:
+// Tasks 1 to 5:
 //   1. expire pending bookings whose hold has lapsed: delete their Gigs
 //      calendar events and email the clients,
 //   2. retry calendar writes that failed (and finish ones a stopped server
 //      left half done),
 //   3. compare the app's events on the Gigs calendar with their bookings and
 //      flag mismatches in admin (never copying changes back from Google),
+//   4. email review requests: accepted gigs with an email address that ended
+//      at least 24 hours ago and have had no request yet (section 11, step 1),
 //   5. delete declined, expired and cancelled bookings whose gig is more than
 //      `retention_months` (default 12) in the past. Accepted bookings are kept.
-// Task 4 (review requests) comes with reviews in milestone 8; task 6 (closed
-// enquiries) with enquiries in milestone 10.
+// Task 6 (closed enquiries) comes with enquiries in milestone 10.
 //
 // Safe to run twice: each task only acts on what is still to do, and changes
 // nothing when there is nothing to do. Two runs never overlap: a run first
@@ -26,7 +27,9 @@ import type { AdminBooking, CalendarMismatch } from "./admin-bookings";
 import type { AvailabilityConfig, CalendarHealth } from "./availability-service";
 import { createBookingEffects, type EffectsStore } from "./booking-effects";
 import { toCalendarError, type AppEvent, type CalendarWriter, type GigsEventLister } from "./calendar";
-import type { EmailSender } from "./email";
+import { describeEmailFailure, type EmailSender } from "./email";
+import { reviewRequestEmail } from "./email-templates";
+import { generateReviewToken, hashReviewToken, REVIEW_REQUEST_DELAY_HOURS, reviewLinkExpiresAt, reviewPath } from "./reviews";
 
 export const JOB_NAME = "hourly";
 /** A run that crashed stops blocking the next one after this long. */
@@ -38,6 +41,8 @@ export const JOB_LEASE_SECONDS = 300;
 export const MAX_PER_TASK = 25;
 /** Google calls at the same time during the calendar retry. */
 const CALENDAR_CONCURRENCY = 4;
+/** Emails at the same time during the review requests. */
+const EMAIL_CONCURRENCY = 4;
 
 export type MismatchInput = Omit<CalendarMismatch, "detectedAt">;
 
@@ -54,6 +59,16 @@ export interface CronStore extends EffectsStore {
   /** Pending and accepted bookings that are not over yet, and every booking with a mismatch on record. */
   compareCandidates(now: DateTime): Promise<AdminBooking[]>;
   setCalendarMismatch(id: string, mismatch: CalendarMismatch | null): Promise<void>;
+  /**
+   * Task 4: accepted bookings with an email, no review request yet, that ended
+   * at or before `endedBefore` and after `endedAfter` (an older gig's link
+   * would already have stopped working). Oldest first.
+   */
+  reviewRequestCandidates(endedBefore: DateTime, endedAfter: DateTime, limit: number): Promise<string[]>;
+  /** Stores the token hash and the request time, only if the booking is still accepted and has had no request. */
+  claimReviewRequest(id: string, tokenHash: string, now: DateTime): Promise<boolean>;
+  /** Undoes a claim whose email could not be sent, so the next run tries again. */
+  releaseReviewRequest(id: string, tokenHash: string): Promise<void>;
   /** Deletes declined, expired and cancelled bookings that ended before `cutoff`; returns their codes. */
   deleteFinishedBefore(cutoff: DateTime): Promise<string[]>;
 }
@@ -81,6 +96,8 @@ export interface JobReport {
         unknownEvents: number;
       }
   >;
+  /** Task 4. */
+  reviewRequests: TaskResult<{ sent: string[]; failed: string[]; more: boolean }>;
   /** Task 5. */
   retention: TaskResult<{ deleted: string[]; cutoff: string }>;
 }
@@ -277,6 +294,41 @@ export function createHourlyJob(deps: HourlyJobDeps) {
     };
   }
 
+  /**
+   * Task 4. Each booking is claimed first (token hash and request time saved
+   * only if it has had no request yet), then emailed. When the email cannot be
+   * sent the claim is undone, so the next run tries again with a new link.
+   */
+  async function reviewRequests(config: AvailabilityConfig, at: DateTime) {
+    const ids = await store.reviewRequestCandidates(
+      at.minus({ hours: REVIEW_REQUEST_DELAY_HOURS }),
+      at.minus({ days: config.settings.reviewLinkDays }),
+      MAX_PER_TASK,
+    );
+    const bookings = await store.getBookings(ids);
+    const ctx = effects.templateContext(config);
+    const results = await mapLimit(bookings, EMAIL_CONCURRENCY, async (b): Promise<"sent" | "failed" | "skipped"> => {
+      if (!b.email) return "skipped";
+      const token = generateReviewToken();
+      const hash = hashReviewToken(token);
+      if (!(await store.claimReviewRequest(b.id, hash, at))) return "skipped";
+      const content = reviewRequestEmail(b, ctx, {
+        url: `${deps.appUrl}${reviewPath(b.locale, token)}`,
+        validUntil: reviewLinkExpiresAt(b.end, config.settings.reviewLinkDays),
+      });
+      try {
+        await deps.sendEmail({ to: b.email, ...content, idempotencyKey: `booking-${b.id}-review-${hash.slice(0, 16)}` });
+        return "sent";
+      } catch (error) {
+        log(`booking ${b.code}: ${describeEmailFailure("client: review request", error)}`);
+        await store.releaseReviewRequest(b.id, hash).catch(() => log(`booking ${b.code}: could not undo the review request`));
+        return "failed";
+      }
+    });
+    const pick = (kind: string) => bookings.filter((_, i) => results[i] === kind).map((b) => b.code).sort();
+    return { sent: pick("sent"), failed: pick("failed"), more: ids.length >= MAX_PER_TASK };
+  }
+
   /** Task 5. */
   async function retention(config: AvailabilityConfig, at: DateTime) {
     const cutoff = at.minus({ months: config.settings.retentionMonths });
@@ -321,14 +373,16 @@ export function createHourlyJob(deps: HourlyJobDeps) {
     const expireResult = await run("expire", (c) => expire(c));
     const retryResult = await run("calendar retry", (c) => retryCalendar(c, now()));
     const compareResult = await run("calendar compare", (c) => compareCalendar(c, now()));
+    const reviewResult = await run("review requests", (c) => reviewRequests(c, now()));
     const retentionResult = await run("retention", (c) => retention(c, now()));
     return {
       startedAt: iso(started),
       finishedAt: iso(now()),
-      ok: [expireResult, retryResult, compareResult, retentionResult].every((r) => r.ok),
+      ok: [expireResult, retryResult, compareResult, reviewResult, retentionResult].every((r) => r.ok),
       expire: expireResult,
       calendarRetry: retryResult,
       calendarCompare: compareResult,
+      reviewRequests: reviewResult,
       retention: retentionResult,
     };
   }
@@ -336,7 +390,16 @@ export function createHourlyJob(deps: HourlyJobDeps) {
 
 function failedReport(started: DateTime, finished: DateTime): JobReport {
   const failed = { ok: false as const, error: "job stopped unexpectedly" };
-  return { startedAt: iso(started), finishedAt: iso(finished), ok: false, expire: failed, calendarRetry: failed, calendarCompare: failed, retention: failed };
+  return {
+    startedAt: iso(started),
+    finishedAt: iso(finished),
+    ok: false,
+    expire: failed,
+    calendarRetry: failed,
+    calendarCompare: failed,
+    reviewRequests: failed,
+    retention: failed,
+  };
 }
 
 /** One log line, counts only. */
@@ -349,6 +412,7 @@ export function summary(r: JobReport): string {
     part("calendar compared", r.calendarCompare, (v) =>
       "skipped" in v ? "skipped (no Gigs calendar)" : `${v.flagged.length} flagged, ${v.cleared.length} cleared, ${v.stillFlagged} still flagged`,
     ),
+    part("review requests", r.reviewRequests, (v) => `${v.sent.length} sent, ${v.failed.length} failed`),
     part("deleted", r.retention, (v) => `${v.deleted.length}`),
   ].join("; ") + ` (${ms} ms)`;
 }

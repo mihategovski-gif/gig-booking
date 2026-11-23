@@ -24,8 +24,13 @@ import {
   createBookingRequestArgs,
   mapActRow,
   mapAdminBookingRow,
+  mapAdminReviewRow,
   mapCalendarStatusRow,
+  mapPublicReviewRow,
+  mapReviewLinkRow,
+  mapReviewStatsRow,
   parseChangeTimeResult,
+  parseSubmitReviewResult,
   mapBookableHoursRow,
   mapBookingDetailsRow,
   mapSettingsRow,
@@ -33,6 +38,7 @@ import {
   parseTstzRange,
 } from "@/lib/db-mappers";
 import type { EmailMessage } from "@/lib/email";
+import { createReviewService, type PublicReviewStore, type ReviewStore } from "@/lib/reviews";
 import { migrate, type SqlClient } from "../../scripts/db/migrator";
 import type { TestDb } from "./test-db";
 
@@ -204,12 +210,94 @@ export function sqlCronStore(db: SqlClient): CronStore {
       const json = calendarMismatchJson(mismatch);
       await db.query("update bookings set calendar_mismatch = $2::jsonb where id = $1", [id, json ? JSON.stringify(json) : null]);
     },
+    async reviewRequestCandidates(endedBefore, endedAfter, limit) {
+      const { rows } = await db.query<{ id: string }>(
+        `select id::text as id from bookings
+          where status = 'accepted' and review_requested_at is null and email is not null
+            and ends_at <= $1 and ends_at > $2
+          order by ends_at limit $3`,
+        [endedBefore.toUTC().toISO(), endedAfter.toUTC().toISO(), limit],
+      );
+      return rows.map((r) => r.id);
+    },
+    async claimReviewRequest(id, tokenHash, now) {
+      const { rows } = await db.query(
+        `update bookings set review_token_hash = $2, review_requested_at = $3
+          where id = $1 and status = 'accepted' and review_requested_at is null returning id`,
+        [id, tokenHash, now.toUTC().toISO()],
+      );
+      return rows.length === 1;
+    },
+    async releaseReviewRequest(id, tokenHash) {
+      await db.query("update bookings set review_token_hash = null, review_requested_at = null where id = $1 and review_token_hash = $2", [id, tokenHash]);
+    },
     async deleteFinishedBefore(cutoff) {
       const { rows } = await db.query<{ code: string }>(
         "delete from bookings where status in ('declined', 'expired', 'cancelled') and ends_at < $1 returning code",
         [cutoff.toUTC().toISO()],
       );
       return rows.map((r) => r.code);
+    },
+  };
+}
+
+const REVIEW_SELECT = `select r.*, b.code, b.client_name, b.event_type, b.starts_at, b.ends_at,
+         coalesce((select array_agg(act_id order by act_id) from booking_acts where booking_id = b.id), '{}') as act_ids
+    from reviews r join bookings b on b.id = r.booking_id`;
+
+/** The review stores of lib/reviews-data.ts, on the test database. */
+export function sqlReviewStore(db: SqlClient): ReviewStore {
+  const toReview = (row: Record<string, unknown>) => mapAdminReviewRow(row, row.act_ids as string[]);
+  return {
+    async findByTokenHash(hash) {
+      const { rows } = await db.query<Record<string, unknown>>(
+        `select b.*, exists (select 1 from reviews where booking_id = b.id) as has_review,
+                coalesce((select array_agg(act_id order by act_id) from booking_acts where booking_id = b.id), '{}') as act_ids
+           from bookings b where b.review_token_hash = $1`,
+        [hash],
+      );
+      return rows[0] ? mapReviewLinkRow(rows[0], rows[0].act_ids as string[], rows[0].has_review === true) : null;
+    },
+    async submit(hash, input, now) {
+      const { rows } = await db.query<{ r: unknown }>("select submit_review($1, $2, $3, $4, $5) as r", [
+        hash,
+        input.rating,
+        input.body,
+        input.displayName,
+        now.toUTC().toISO(),
+      ]);
+      return parseSubmitReviewResult(rows[0].r);
+    },
+    async listForAdmin() {
+      const { rows } = await db.query<Record<string, unknown>>(`${REVIEW_SELECT} order by r.created_at desc`);
+      return rows.map(toReview);
+    },
+    async getForAdmin(id) {
+      const { rows } = await db.query<Record<string, unknown>>(`${REVIEW_SELECT} where r.id = $1`, [id]);
+      return rows[0] ? toReview(rows[0]) : null;
+    },
+    async setStatus(id, status, now) {
+      const { rows } = await db.query("update reviews set status = $2::review_status, decided_at = $3 where id = $1 returning id", [id, status, now.toUTC().toISO()]);
+      return rows.length === 1;
+    },
+    async setReply(id, reply) {
+      const { rows } = await db.query("update reviews set artist_reply = $2 where id = $1 returning id", [id, reply]);
+      return rows.length === 1;
+    },
+  };
+}
+
+export function sqlPublicReviewStore(db: SqlClient): PublicReviewStore {
+  return {
+    async published(limit) {
+      const { rows } = await db.query<Record<string, unknown>>(
+        `select * from published_reviews order by created_at desc${limit ? ` limit ${Number(limit)}` : ""}`,
+      );
+      return rows.map(mapPublicReviewRow);
+    },
+    async stats() {
+      const { rows } = await db.query<Record<string, unknown>>("select * from review_stats");
+      return mapReviewStatsRow(rows[0]);
     },
   };
 }
@@ -392,10 +480,24 @@ export async function bookingEnv(t: TestDb, options: { now?: () => DateTime } = 
     log: (line) => logs.push(line),
   });
 
+  const reviewStore = sqlReviewStore(t.db);
+  const reviews = createReviewService({
+    store: reviewStore,
+    loadConfig: () => data.loadConfig(),
+    sendEmail,
+    adminEmail: ADMIN_EMAIL,
+    appUrl: APP_URL,
+    now: options.now,
+    log: (line) => logs.push(line),
+  });
+
   return {
     db: t.db,
     data,
     job,
+    reviews,
+    reviewStore,
+    publicReviews: sqlPublicReviewStore(t.db),
     cronStore,
     store,
     calendar,

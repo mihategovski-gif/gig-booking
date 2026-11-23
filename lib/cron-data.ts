@@ -72,6 +72,42 @@ export const supabaseCronStore: CronStore = {
     if (error) fail("save the calendar check", error);
   },
 
+  async reviewRequestCandidates(endedBefore, endedAfter, limit) {
+    const { data, error } = await db()
+      .from("bookings")
+      .select("id")
+      .eq("status", "accepted")
+      .is("review_requested_at", null)
+      .not("email", "is", null)
+      .lte("ends_at", isoOf(endedBefore))
+      .gt("ends_at", isoOf(endedAfter))
+      .order("ends_at")
+      .limit(limit);
+    if (error) fail("find gigs due a review request", error);
+    return (data ?? []).map((row) => String(row.id));
+  },
+
+  async claimReviewRequest(id, tokenHash, now) {
+    const { data, error } = await db()
+      .from("bookings")
+      .update({ review_token_hash: tokenHash, review_requested_at: isoOf(now) })
+      .eq("id", id)
+      .eq("status", "accepted")
+      .is("review_requested_at", null)
+      .select("id");
+    if (error) fail("record the review request", error);
+    return (data ?? []).length === 1;
+  },
+
+  async releaseReviewRequest(id, tokenHash) {
+    const { error } = await db()
+      .from("bookings")
+      .update({ review_token_hash: null, review_requested_at: null })
+      .eq("id", id)
+      .eq("review_token_hash", tokenHash);
+    if (error) fail("undo the review request", error);
+  },
+
   async deleteFinishedBefore(cutoff) {
     const { data, error } = await db()
       .from("bookings")

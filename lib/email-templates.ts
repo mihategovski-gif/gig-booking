@@ -8,6 +8,7 @@ import { DateTime } from "luxon";
 import { createTranslator } from "next-intl";
 import en from "@/messages/en.json";
 import mk from "@/messages/mk.json";
+import type { AdminReview } from "./reviews";
 import { formatSlotLabel } from "./time";
 import type { Act, ActId } from "./types";
 
@@ -79,8 +80,14 @@ export function bookingFormatter(locale: Locale, ctx: Pick<TemplateContext, "zon
     const h = Math.round((end.toMillis() - start.toMillis()) / 360_000) / 10; // one decimal
     return t("Book.hoursValue" as never, { hours: String(h).replace(".", c("decimalSeparator")) } as never);
   };
+  // In the order of ctx.acts (settings order), whatever order the ids come in.
+  const rank = (id: ActId) => {
+    const i = ctx.acts.findIndex((a) => a.id === id);
+    return i === -1 ? Number.MAX_SAFE_INTEGER : i;
+  };
   const acts = (ids: ActId[]) =>
-    ids
+    [...ids]
+      .sort((a, b) => rank(a) - rank(b))
       .map((id) => {
         const act = ctx.acts.find((a) => a.id === id);
         return act ? (locale === "mk" ? act.nameMk : act.nameEn) : id;
@@ -306,6 +313,61 @@ export function timeChangedEmail(
     { kind: "p", text: f.t("Emails.timeChanged.contact") },
     { kind: "p", text: f.t("Emails.common.signature") },
     { kind: "small", text: f.t("Emails.common.automatic") },
+  ]);
+}
+
+/** Client: the private review link (plan sections 10 and 11), 24 hours after the gig. */
+export function reviewRequestEmail(
+  b: BookingSummary,
+  ctx: TemplateContext,
+  link: { url: string; validUntil: DateTime },
+): EmailContent {
+  const f = bookingFormatter(b.locale, ctx);
+  return render(b.locale, f.t("Emails.reviewRequest.subject", { date: f.dateLong(b.start) }), [
+    { kind: "p", text: f.t("Emails.common.greeting", { name: b.clientName }) },
+    { kind: "p", text: f.t("Emails.reviewRequest.intro") },
+    { kind: "rows", rows: gigRows(f, b) },
+    { kind: "link", label: f.t("Emails.reviewRequest.link"), url: link.url },
+    { kind: "p", text: f.t("Emails.reviewRequest.private", { deadline: f.dateAtTime(link.validUntil) }) },
+    { kind: "p", text: f.t("Emails.reviewRequest.public") },
+    { kind: "p", text: f.t("Emails.common.signature") },
+    { kind: "small", text: f.t("Emails.common.automatic") },
+  ]);
+}
+
+/** "★★★★☆ (4/5)" */
+export function starsText(rating: number): string {
+  const n = Math.max(0, Math.min(5, Math.round(rating)));
+  return `${"★".repeat(n)}${"☆".repeat(5 - n)} (${n}/5)`;
+}
+
+export const adminReviewUrl = (appUrl: string, id: string) => `${appUrl}/admin/reviews#review-${id}`;
+
+/** Artist (Macedonian): a client left a review; it waits for approval in admin. */
+export function newReviewArtistEmail(r: AdminReview, ctx: TemplateContext): EmailContent {
+  const f = bookingFormatter("mk", ctx);
+  return render("mk", f.t("Emails.newReview.subject", { rating: r.rating, name: r.displayName }), [
+    { kind: "p", text: f.t("Emails.newReview.intro"), strong: true },
+    {
+      kind: "rows",
+      rows: [
+        [f.t("Emails.newReview.rating"), starsText(r.rating)],
+        [f.t("Emails.newReview.displayName"), r.displayName],
+        [f.t("Emails.newReview.body"), r.body],
+      ],
+    },
+    {
+      kind: "rows",
+      rows: [
+        [f.t("Emails.common.code"), r.code],
+        [f.t("Emails.common.clientName"), r.clientName],
+        [f.t("Emails.common.acts"), f.acts(r.actIds)],
+        [f.t("Emails.common.date"), f.dateLong(r.start)],
+        [f.t("Emails.common.eventType"), r.eventType],
+      ],
+    },
+    { kind: "link", label: f.t("Emails.newReview.adminLink"), url: adminReviewUrl(ctx.appUrl, r.id) },
+    { kind: "small", text: f.t("Emails.newReview.adminNote") },
   ]);
 }
 

@@ -1,8 +1,8 @@
 // Home page (plan section 9.1): top bar, hero with "Check availability" and
-// "Hear the acts", a media area for the hero video, the two act cards, footer.
-// The gallery items and newest reviews join this page with their milestones
-// (11 and 8). Act cards link to the booking page with the act chosen until the
-// act pages exist (milestone 12).
+// "Hear the acts", a media area for the hero video, the two act cards, the
+// newest approved reviews, footer. Gallery items join this page in milestone
+// 11. Act cards link to the booking page with the act chosen until the act
+// pages exist (milestone 12).
 import { DateTime } from "luxon";
 import { hasLocale } from "next-intl";
 import { getTranslations, setRequestLocale } from "next-intl/server";
@@ -10,11 +10,17 @@ import { notFound } from "next/navigation";
 import { connection } from "next/server";
 import { Suspense } from "react";
 import { ActIcon } from "@/components/site/icons";
+import { ReviewCard } from "@/components/site/review-card";
+import { Stars } from "@/components/site/stars";
 import { SiteFooter } from "@/components/site-footer";
 import { SiteHeader } from "@/components/site-header";
 import { Link } from "@/i18n/navigation";
 import { routing, type Locale } from "@/i18n/routing";
+import { loadPublishedReviews } from "@/lib/reviews-data";
 import { loadSiteConfig } from "@/lib/site-data";
+
+/** Approved reviews shown on the home page, newest first (plan section 11, step 5). */
+const HOME_REVIEWS = 3;
 
 const sectionLabel = "text-xs font-semibold uppercase tracking-[0.2em] text-accent";
 
@@ -61,6 +67,49 @@ async function ActCards({ locale }: { locale: Locale }) {
         );
       })}
     </ul>
+  );
+}
+
+/** The newest approved reviews. Nothing at all while there are none (or they cannot be read). */
+async function LatestReviews({ locale }: { locale: Locale }) {
+  await connection();
+  let data;
+  let config;
+  try {
+    [data, config] = await Promise.all([loadPublishedReviews(), loadSiteConfig()]);
+  } catch (error) {
+    console.error(`home page: reviews unavailable (${error instanceof Error ? error.message : "unknown error"})`);
+    return null;
+  }
+  if (data.reviews.length === 0) return null;
+  const t = await getTranslations({ locale, namespace: "Home" });
+  const r = await getTranslations({ locale, namespace: "Reviews" });
+  const c = await getTranslations({ locale, namespace: "Calendar" });
+  const average = (data.stats.average ?? 0).toFixed(1).replace(".", c("decimalSeparator"));
+  const ctx = { zone: config.settings.timezone, acts: config.acts };
+  return (
+    <section id="reviews" className="scroll-mt-6 py-12" aria-labelledby="reviews-heading" data-testid="home-reviews">
+      <p className={sectionLabel}>{t("reviewsLabel")}</p>
+      <h2 id="reviews-heading" className="mt-3 font-display text-3xl sm:text-4xl">
+        {t("reviewsHeading")}
+      </h2>
+      <p className="mt-3 flex flex-wrap items-center gap-2 text-text-secondary">
+        <Stars rating={data.stats.average ?? 0} label={null} />
+        <span>
+          {r("average", { average })} · {r("count", { count: data.stats.count })}
+        </span>
+      </p>
+      <ul className="mt-8 grid gap-6 md:grid-cols-3">
+        {data.reviews.slice(0, HOME_REVIEWS).map((review) => (
+          <li key={review.id}>
+            <ReviewCard review={review} locale={locale} ctx={ctx} />
+          </li>
+        ))}
+      </ul>
+      <Link href="/reviews" className="mt-8 inline-flex min-h-12 items-center rounded-button border border-accent px-5 font-semibold text-text hover:bg-accent hover:text-bg">
+        {t("allReviews")}
+      </Link>
+    </section>
   );
 }
 
@@ -114,6 +163,10 @@ export default async function HomePage({ params }: PageProps<"/[locale]">) {
             <ActCards locale={locale} />
           </Suspense>
         </section>
+
+        <Suspense fallback={null}>
+          <LatestReviews locale={locale} />
+        </Suspense>
       </main>
 
       <SiteFooter locale={locale} />

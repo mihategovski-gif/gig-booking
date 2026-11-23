@@ -55,6 +55,11 @@ function describeReport(r: JobReport): string {
           (v.unknownEvents ? `; ${v.unknownEvents} event(s) of deleted bookings left alone` : ""),
     ),
     line(
+      "4. Send review requests",
+      r.reviewRequests,
+      (v) => `${v.sent.length} sent${codes(v.sent)}, ${v.failed.length} not sent, tried again next run${codes(v.failed)}${v.more ? ", more next run" : ""}`,
+    ),
+    line(
       "5. Delete old finished requests",
       r.retention,
       (v) => `${v.deleted.length} deleted${codes(v.deleted)} (declined, expired or cancelled, ended before ${v.cutoff.slice(0, 10)})`,
