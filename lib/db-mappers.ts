@@ -2,7 +2,8 @@
 // camelCase domain types in lib/types.ts. Pure functions.
 import { DateTime } from "luxon";
 import type { BookingStatus, Interval } from "./availability";
-import type { AdminBooking, CalendarMismatch, ChangeTimeDbResult } from "./admin-bookings";
+import type { AdminBooking, CalendarMismatch, ChangeTimeDbResult, ManualGigDbResult, NewManualGigRow } from "./admin-bookings";
+import type { Block, OverlappingBooking } from "./blocks";
 import type { CalendarStatus } from "./calendar-health";
 import type { InsertResult, NewBookingRow, StoredBookingDetails } from "./bookings";
 import type { AdminReview, PublicReview, ReviewLinkBooking, ReviewStats, SubmitResult } from "./reviews";
@@ -204,6 +205,79 @@ export function parseChangeTimeResult(value: unknown): ChangeTimeDbResult {
     default:
       throw new Error("Unexpected result from change_booking_time");
   }
+}
+
+// ---------------------------------------------------------------------------
+// Manual gigs and blocked dates (milestone 9)
+// ---------------------------------------------------------------------------
+
+/** Arguments of create_manual_gig (migration 0008), by name. */
+export function createManualGigArgs(row: NewManualGigRow) {
+  const iso = (dt: DateTime) => dt.toUTC().toISO()!;
+  return {
+    p_code: row.code,
+    p_starts_at: iso(row.startsAt),
+    p_ends_at: iso(row.endsAt),
+    p_block_range: `[${iso(row.blockRange.start)},${iso(row.blockRange.end)})`,
+    p_client_name: row.clientName,
+    p_email: row.email,
+    p_phone: row.phone,
+    p_event_type: row.eventType,
+    p_venue_name: row.venueName,
+    p_venue_address: row.venueAddress,
+    p_guests: row.guests,
+    p_notes: row.notes,
+    p_locale: row.locale,
+    p_act_ids: row.actIds,
+  };
+}
+
+/** The jsonb returned by create_manual_gig. */
+export function parseManualGigResult(value: unknown): ManualGigDbResult {
+  const v = (typeof value === "string" ? JSON.parse(value) : value) as Record<string, unknown> | null;
+  const expired = Array.isArray(v?.expired) ? v.expired.map(String) : [];
+  switch (v?.result) {
+    case "created":
+      return { result: "created", id: String(v.id), code: String(v.code), expired };
+    case "slot_taken":
+      return { result: "slot_taken", clashCode: v.clash_code == null ? null : String(v.clash_code), expired };
+    case "code_taken":
+      return { result: "code_taken", expired };
+    default:
+      throw new Error("Unexpected result from create_manual_gig");
+  }
+}
+
+/** A blocked_periods row. */
+export function mapBlockRow(row: Row): Block {
+  const ts = (v: unknown) => {
+    const dt = v instanceof Date ? DateTime.fromJSDate(v) : DateTime.fromISO(String(v).replace(" ", "T"), { setZone: true });
+    if (!dt.isValid) throw new Error("Unexpected timestamp");
+    return dt.toUTC();
+  };
+  return {
+    id: String(row.id),
+    start: ts(row.starts_at),
+    end: ts(row.ends_at),
+    note: row.note == null ? null : String(row.note),
+    createdAt: ts(row.created_at),
+  };
+}
+
+/** A bookings row (plus its act ids) to the warning shown for a block (edge case 15). */
+export function mapOverlappingBookingRow(row: Row, actIds: string[]): OverlappingBooking {
+  const base = mapBookingDetailsRow(row, actIds);
+  return {
+    id: base.id,
+    code: base.code,
+    status: String(row.status) as BookingStatus,
+    source: row.source === "manual" ? "manual" : "web",
+    start: base.start,
+    end: base.end,
+    clientName: base.clientName,
+    eventType: base.eventType,
+    actIds,
+  };
 }
 
 /** The single calendar_status row (migration 0005). */

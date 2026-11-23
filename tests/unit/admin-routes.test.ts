@@ -76,6 +76,8 @@ describe("every /api/admin route refuses anyone but the admin", () => {
         "bookings/[id]/decline/route.ts",
         "bookings/[id]/cancel/route.ts",
         "bookings/[id]/change-time/route.ts",
+        "blocks/route.ts",
+        "blocks/[id]/route.ts",
         "settings/route.ts",
         "logout/route.ts",
         "login/route.ts",

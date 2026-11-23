@@ -290,6 +290,26 @@ export function bookingCancelledEmail(b: BookingSummary, ctx: TemplateContext, m
   ]);
 }
 
+/**
+ * Client: a gig the artist added by hand (plan sections 10 and 19). Sent only
+ * when the artist ticks "Email a confirmation to the client" and the gig has
+ * an email address.
+ */
+export function manualGigConfirmationEmail(b: BookingSummary, ctx: TemplateContext): EmailContent {
+  const f = bookingFormatter(b.locale, ctx);
+  const rows = gigRows(f, b);
+  rows[0] = [f.t("Emails.manualGig.code"), b.code];
+  return render(b.locale, f.t("Emails.manualGig.subject", { date: f.dateLong(b.start) }), [
+    { kind: "p", text: f.t("Emails.common.greeting", { name: b.clientName }) },
+    { kind: "p", text: f.t("Emails.manualGig.intro"), strong: true },
+    { kind: "rows", rows },
+    { kind: "link", label: f.t("Emails.manualGig.statusLink"), url: statusUrl(ctx.appUrl, b) },
+    { kind: "p", text: f.t("Emails.manualGig.contact") },
+    { kind: "p", text: f.t("Emails.common.signature") },
+    { kind: "small", text: f.t("Emails.common.automatic") },
+  ]);
+}
+
 /** Client: the gig moved. Shows the old and the new time; `b` already has the new times. */
 export function timeChangedEmail(
   b: BookingSummary,

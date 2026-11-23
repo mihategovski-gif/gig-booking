@@ -184,6 +184,13 @@
       "statusLink": "View your booking",
       "contact": "If anything changes, reply to this message or call."
     },
+    "manualGig": {
+      "subject": "Your booking is confirmed · {date}",
+      "intro": "This confirms the booking you agreed with the artist.",
+      "code": "Booking code",
+      "statusLink": "View your booking",
+      "contact": "If anything is wrong or changes, reply to this message or call."
+    },
     "declined": {
       "subject": "Your request was not accepted · {date}",
       "intro": "Unfortunately the artist cannot take this booking. The time is free again and nothing more is needed from you.",

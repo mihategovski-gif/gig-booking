@@ -9,6 +9,7 @@ import { updateSettingsArgs, type SettingsStore } from "@/lib/admin-settings";
 import { createAvailabilityService, type AvailabilityData, type StoredBooking } from "@/lib/availability-service";
 import { createCalendarHealth, type CalendarStatusStore } from "@/lib/calendar-health";
 import { createBookingService, type BookingStore } from "@/lib/bookings";
+import { createBlockService, type BlockStore } from "@/lib/blocks";
 import {
   BOOKING_ID_PROPERTY,
   CalendarError,
@@ -22,6 +23,10 @@ import { createHourlyJob, type CronStore } from "@/lib/cron";
 import {
   calendarMismatchJson,
   createBookingRequestArgs,
+  createManualGigArgs,
+  mapBlockRow,
+  mapOverlappingBookingRow,
+  parseManualGigResult,
   mapActRow,
   mapAdminBookingRow,
   mapAdminReviewRow,
@@ -166,6 +171,70 @@ export function sqlAdminBookingStore(db: SqlClient): AdminBookingStore {
         `[${blockRange.start.toUTC().toISO()},${blockRange.end.toUTC().toISO()})`,
       ]);
       return parseChangeTimeResult(rows[0].r);
+    },
+    async insertManualGig(row) {
+      const a = createManualGigArgs(row);
+      const { rows } = await db.query<{ r: unknown }>(
+        `select create_manual_gig($1, $2, $3, $4::tstzrange, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14::text[]) as r`,
+        [
+          a.p_code, a.p_starts_at, a.p_ends_at, a.p_block_range, a.p_client_name, a.p_email, a.p_phone,
+          a.p_event_type, a.p_venue_name, a.p_venue_address, a.p_guests, a.p_notes, a.p_locale, a.p_act_ids,
+        ],
+      );
+      return parseManualGigResult(rows[0].r);
+    },
+    async findActiveClash(range, now) {
+      const { rows } = await db.query<{ code: string }>(
+        `select code from bookings
+          where block_range && $1::tstzrange
+            and (status = 'accepted' or (status = 'pending' and expires_at > $2))
+          order by starts_at limit 1`,
+        [`[${range.start.toUTC().toISO()},${range.end.toUTC().toISO()})`, now.toUTC().toISO()],
+      );
+      return rows[0]?.code ?? null;
+    },
+  };
+}
+
+/** The blocked-period store of lib/admin-data.ts, on the test database. */
+export function sqlBlockStore(db: SqlClient): BlockStore {
+  const lit = (r: Interval) => `[${r.start.toUTC().toISO()},${r.end.toUTC().toISO()})`;
+  return {
+    async listCurrent(now) {
+      const { rows } = await db.query<Record<string, unknown>>("select * from blocked_periods where ends_at > $1 order by starts_at", [now.toUTC().toISO()]);
+      return rows.map(mapBlockRow);
+    },
+    async get(id) {
+      const { rows } = await db.query<Record<string, unknown>>("select * from blocked_periods where id = $1", [id]);
+      return rows[0] ? mapBlockRow(rows[0]) : null;
+    },
+    async insert(range, note) {
+      const { rows } = await db.query<Record<string, unknown>>(
+        "insert into blocked_periods (starts_at, ends_at, note) values ($1, $2, $3) returning *",
+        [range.start.toUTC().toISO(), range.end.toUTC().toISO(), note],
+      );
+      return mapBlockRow(rows[0]);
+    },
+    async update(id, range, note) {
+      const { rows } = await db.query<Record<string, unknown>>(
+        "update blocked_periods set starts_at = $2, ends_at = $3, note = $4 where id = $1 returning *",
+        [id, range.start.toUTC().toISO(), range.end.toUTC().toISO(), note],
+      );
+      return rows[0] ? mapBlockRow(rows[0]) : null;
+    },
+    async delete(id) {
+      const { rows } = await db.query("delete from blocked_periods where id = $1 returning id", [id]);
+      return rows.length === 1;
+    },
+    async activeBookingsOverlapping(range, now) {
+      const { rows } = await db.query<Record<string, unknown>>(
+        `${ADMIN_SELECT}
+          where b.block_range && $1::tstzrange
+            and (b.status = 'accepted' or (b.status = 'pending' and b.expires_at > $2))
+          order by b.starts_at`,
+        [lit(range), now.toUTC().toISO()],
+      );
+      return rows.map((row) => mapOverlappingBookingRow(row, row.act_ids as string[]));
     },
   };
 }
@@ -467,6 +536,18 @@ export async function bookingEnv(t: TestDb, options: { now?: () => DateTime } = 
     log: (line) => logs.push(line),
   });
 
+  const blockStore = sqlBlockStore(t.db);
+  let cacheClears = 0;
+  const blocks = createBlockService({
+    store: blockStore,
+    loadZone: async () => (await data.loadConfig()).settings.timezone,
+    afterChange: () => {
+      cacheClears++;
+      availability.clearCache();
+    },
+    now: options.now,
+  });
+
   const cronStore = sqlCronStore(t.db);
   const job = createHourlyJob({
     store: cronStore,
@@ -510,6 +591,10 @@ export async function bookingEnv(t: TestDb, options: { now?: () => DateTime } = 
     calendarStatus,
     health,
     settingsStore: sqlSettingsStore(t.db, data),
+    blocks,
+    blockStore,
+    /** How many times a block change cleared the availability cache. */
+    cacheClears: () => cacheClears,
     failEmails(on: boolean) {
       failEmails = on;
     },

@@ -1,5 +1,5 @@
-// Admin screens behind sign-in: sidebar (Requests with count, Gigs, Reviews
-// with count, Settings, calendar connection status, sign out) and the
+// Admin screens behind sign-in: sidebar (Requests with count, Gigs, Blocked
+// dates, Reviews with count, Settings, calendar connection status, sign out) and the
 // "calendar access lost" banner.
 // Everything that reads data streams in behind Suspense and renders nothing
 // without the admin's session; each page checks the session itself too.

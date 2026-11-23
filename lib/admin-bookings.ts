@@ -1,6 +1,7 @@
-// Admin actions on bookings (plan sections 5, 7.3 and 8.2): accept, decline,
-// cancel, change time. Every dependency is injected so the integration tests
-// can use the test database, a fake calendar and a fake mailbox.
+// Admin actions on bookings (plan sections 5, 7.3, 8.2 and 19): accept,
+// decline, cancel, change time, add a manual gig. Every dependency is injected
+// so the integration tests can use the test database, a fake calendar and a
+// fake mailbox.
 //
 // The booking change comes first and is the only thing that can fail the
 // action. The Gigs calendar write and the client email follow; their failures
@@ -10,10 +11,18 @@ import { DateTime } from "luxon";
 import { blockRangeFor, buffersFor, type BookingStatus, type Interval } from "./availability";
 import type { AvailabilityConfig, AvailabilityService } from "./availability-service";
 import { createBookingEffects, type EffectsStore } from "./booking-effects";
-import type { StoredBookingDetails } from "./bookings";
+import { generateBookingCode, type StoredBookingDetails } from "./bookings";
 import { CalendarError, type CalendarWriter } from "./calendar";
 import type { EmailSender } from "./email";
-import { bookingAcceptedEmail, bookingCancelledEmail, bookingDeclinedEmail, timeChangedEmail } from "./email-templates";
+import {
+  bookingAcceptedEmail,
+  bookingCancelledEmail,
+  bookingDeclinedEmail,
+  manualGigConfirmationEmail,
+  timeChangedEmail,
+  type Locale,
+} from "./email-templates";
+import type { ActId } from "./types";
 
 export type BookingSource = "web" | "manual";
 
@@ -63,6 +72,50 @@ export interface DecideInput {
   setDecidedAt: boolean;
 }
 
+/** A manual gig as stored by create_manual_gig (migration 0008). */
+export interface NewManualGigRow {
+  code: string;
+  startsAt: DateTime;
+  endsAt: DateTime;
+  blockRange: Interval;
+  clientName: string;
+  email: string | null;
+  phone: string | null;
+  eventType: string;
+  venueName: string;
+  venueAddress: string | null;
+  guests: number | null;
+  notes: string | null;
+  locale: Locale;
+  actIds: ActId[];
+}
+
+export type ManualGigDbResult =
+  | { result: "created"; id: string; code: string; expired: string[] }
+  | { result: "slot_taken"; clashCode: string | null; expired: string[] }
+  | { result: "code_taken"; expired: string[] };
+
+/** Add gig in admin (plan section 19), after the API's input checks. */
+export interface ManualGigInput {
+  acts: ActId[];
+  /** ISO 8601 instant. Any minute, past or future. */
+  start: string;
+  hours: number;
+  clientName: string;
+  email: string | null;
+  phone: string | null;
+  eventType: string;
+  venueName: string;
+  venueAddress: string | null;
+  guests: number | null;
+  notes: string | null;
+  locale: Locale;
+  /** "Add anyway": skips the calendar and blocked-period check. Never skips the booking check. */
+  force?: boolean;
+  /** "Email a confirmation to the client"; needs an email. */
+  sendConfirmation?: boolean;
+}
+
 export interface AdminBookingStore extends EffectsStore {
   list(statuses?: BookingStatus[]): Promise<AdminBooking[]>;
   get(id: string): Promise<AdminBooking | null>;
@@ -70,6 +123,13 @@ export interface AdminBookingStore extends EffectsStore {
   decide(id: string, input: DecideInput): Promise<boolean>;
   /** change_booking_time (migration 0005): one transaction. */
   changeTime(id: string, start: DateTime, end: DateTime, blockRange: Interval): Promise<ChangeTimeDbResult>;
+  /** create_manual_gig (migration 0008): one transaction. */
+  insertManualGig(row: NewManualGigRow): Promise<ManualGigDbResult>;
+  /**
+   * The code of an accepted booking, or a pending one whose hold is live at
+   * `now`, whose block_range overlaps `range`; null when there is none.
+   */
+  findActiveClash(range: Interval, now: DateTime): Promise<string | null>;
 }
 
 export interface ConflictTime {
@@ -94,8 +154,11 @@ export interface AdminBookingDeps {
   sendEmail: EmailSender;
   appUrl: string;
   now?: () => DateTime;
+  newCode?: () => string;
   log?: (line: string) => void;
 }
+
+const MAX_CODE_ATTEMPTS = 3;
 
 const iso = (dt: DateTime) => dt.toUTC().toISO({ suppressMilliseconds: true })!;
 
@@ -106,6 +169,7 @@ function cleanMessage(message: string | null | undefined): string | null {
 
 export function createAdminBookingService(deps: AdminBookingDeps) {
   const now = deps.now ?? (() => DateTime.utc());
+  const newCode = deps.newCode ?? generateBookingCode;
   const log = deps.log ?? ((line: string) => console.error(line));
   const effects = createBookingEffects({ store: deps.store, calendar: deps.calendar, sendEmail: deps.sendEmail, appUrl: deps.appUrl, log });
 
@@ -239,6 +303,91 @@ export function createAdminBookingService(deps: AdminBookingDeps) {
         expiredWork,
       ]);
       return { ok: true, booking: await reload(id) };
+    },
+
+    /**
+     * Add gig (plan section 19): stored as an accepted booking with source
+     * 'manual'. Not bound to bookable hours, notice, horizon or slot step; past
+     * dates are allowed. Uses the acts' buffers like a website booking.
+     *
+     * 1. Another pending or accepted booking in the way: 409 slot_taken naming
+     *    it, with no override (edge case 13). Checked first, so "Add anyway" is
+     *    never offered for a clash it cannot get past; the database checks
+     *    again on insert.
+     * 2. Unless `force`: a fresh read of the calendars plus the blocked periods;
+     *    anything busy over the block range returns calendar_conflict (edge
+     *    case 14).
+     * 3. Insert (create_manual_gig), then a confirmed Gigs calendar event
+     *    unless the gig has already ended, and the confirmation email only when
+     *    asked for and there is an email.
+     */
+    async createManualGig(input: ManualGigInput): Promise<AdminActionResult> {
+      const config = await deps.loadConfig();
+      const known = new Set(config.acts.map((a) => a.id));
+      const unknown = input.acts.filter((a) => !known.has(a));
+      if (unknown.length > 0) {
+        return { ok: false, status: 400, error: "invalid_request", fieldErrors: { acts: [`Unknown act: ${unknown.join(", ")}`] } };
+      }
+      const email = input.email?.trim() || null;
+      if (input.sendConfirmation && !email) {
+        return { ok: false, status: 400, error: "invalid_request", fieldErrors: { sendConfirmation: ["A confirmation needs an email address"] } };
+      }
+
+      const start = DateTime.fromISO(input.start, { zone: "utc" });
+      const end = start.plus({ minutes: Math.round(input.hours * 60) });
+      const blockRange = blockRangeFor({ start, end }, buffersFor(input.acts, config.acts));
+
+      const clash = await deps.store.findActiveClash(blockRange, now());
+      if (clash) return { ok: false, status: 409, error: "slot_taken", clashCode: clash };
+
+      if (!input.force) {
+        const conflicts = await conflictsFor(blockRange);
+        if (conflicts === null) return { ok: false, status: 503, error: "calendar_unavailable" };
+        if (conflicts.length > 0) return { ok: false, status: 409, error: "calendar_conflict", conflicts };
+      }
+
+      const row: Omit<NewManualGigRow, "code"> = {
+        startsAt: start,
+        endsAt: end,
+        blockRange,
+        clientName: input.clientName.trim(),
+        email,
+        phone: input.phone?.trim() || null,
+        eventType: input.eventType.trim(),
+        venueName: input.venueName.trim(),
+        venueAddress: input.venueAddress?.trim() || null,
+        guests: input.guests ?? null,
+        notes: input.notes?.trim() ? input.notes : null,
+        locale: input.locale,
+        actIds: input.acts,
+      };
+      let attempt = await deps.store.insertManualGig({ ...row, code: newCode() });
+      for (let i = 1; attempt.result === "code_taken" && i < MAX_CODE_ATTEMPTS; i++) {
+        attempt = await deps.store.insertManualGig({ ...row, code: newCode() });
+      }
+      const inserted = attempt;
+      if (inserted.result === "code_taken") throw new Error("Could not find an unused booking code");
+      const expiredWork = effects.handleExpired(inserted.expired, config);
+      if (inserted.result === "slot_taken") {
+        await expiredWork;
+        return { ok: false, status: 409, error: "slot_taken", clashCode: inserted.clashCode };
+      }
+
+      const gig = await reload(inserted.id);
+      await Promise.all([
+        // A gig that has already ended gets no event (section 19).
+        gig.end > now() ? effects.writeEvent(gig, config, true) : Promise.resolve(true),
+        input.sendConfirmation
+          ? effects.email(
+              "client: manual gig confirmation",
+              gig.email,
+              manualGigConfirmationEmail(gig, effects.templateContext(config)),
+              `booking-${gig.id}-manual-confirmation`,
+            )
+          : Promise.resolve(),
+        expiredWork,
+      ]);
+      return { ok: true, booking: await reload(inserted.id) };
     },
   };
 

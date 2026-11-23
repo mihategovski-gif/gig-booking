@@ -94,7 +94,7 @@ To send to everyone: Resend > Domains > Add domain, add the DNS records it shows
 
 **Emails in tests.** Unit and integration tests use a fake mailbox. `npm run test:e2e` starts its own dev server with `EMAIL_OUTBOX_FILE` set, which makes the site append each email (recipient, subject, text, HTML) to `.playwright/email-outbox.jsonl` instead of sending it; the tests read that file and check the content. A production build ignores `EMAIL_OUTBOX_FILE`, so it can never swallow real emails. Only `npm run test:e2e:real-email` sends real emails (three, to `ADMIN_EMAIL`), and only when you run it.
 
-Four end-to-end tests use the real database and Gigs calendar with made-up `example.com` clients: two browsers asking for the same time three months ahead at the same moment (milestone 5), the artist accepting, declining, moving and cancelling requests four months ahead (milestone 6), the hourly job five months ahead (milestone 7), and reviews of past test gigs (milestone 8). Each deletes its bookings, reviews and calendar events at the end, also when a check fails.
+Five end-to-end tests use the real database and Gigs calendar with made-up `example.com` clients: two browsers asking for the same time three months ahead at the same moment (milestone 5), the artist accepting, declining, moving and cancelling requests four months ahead (milestone 6), the hourly job five months ahead (milestone 7), reviews of past test gigs (milestone 8), and a manual gig and a blocked date six months ahead (milestone 9). Each deletes its bookings, reviews, blocks and calendar events at the end, also when a check fails.
 
 ## Admin
 
@@ -216,7 +216,7 @@ How it works (plan section 11):
 4. In admin, **Рецензии** (the number shows how many wait): **Одобри** publishes it, **Сокриј** takes it off the site (and **Објави повторно** brings it back). A published review can get a public reply. Nobody can change the client's stars, text or name, not even admin; the database refuses it.
 5. Published reviews appear on `/mk/reviews` and `/en/reviews` (with the average and count of published reviews) and the newest three on the home page. Only the display name, event type, act and month of the gig are shown: never the email, phone or venue address.
 
-**Try it yourself** (until manual gigs exist in milestone 9, the site cannot make a past gig, so a script does):
+**Try it yourself.** The quickest way is a script that makes a past test gig with you as the client (you can also add a past gig with your email in admin, Свирки > Додај свирка; it gets a review request the same way):
 
 ```
 npm run review:demo -- --email <the Resend account's address>
@@ -225,6 +225,28 @@ npm run cron:hourly
 
 The first command creates one test gig (DJ + piano, accepted, over two days ago, in Macedonian; add `--en` for English) with you as the client and prints its code. The second sends you the real review-request email ("Како помина вашиот настан?"). With `npm run dev` running, open the link in it, leave a review, then sign in at http://localhost:3000/admin/reviews and press **Одобри**. The review now shows on http://localhost:3000/mk/reviews and on http://localhost:3000/mk. Open the link again: it says a review was already sent. Finally delete the test gig and its review with `npm run booking:delete -- <CODE>`. Until the domain is verified in Resend, use the Resend account's own address, or the email is not delivered.
 
+## Manual gigs and blocked dates
+
+**Add a gig agreed by phone** (plan section 19): admin, **Свирки** > **Додај свирка**.
+
+1. Tick the act(s), choose the date, start time (any minute) and length in hours. Setup and pack-down are added automatically, as for website requests.
+2. Fill in the client's name, type of event and venue. Address, email, phone, guests and notes are optional. Choose the language for emails.
+3. "Испрати потврда до клиентот по е-пошта" can only be ticked when there is an email. Without an email the client gets no email from the site at all: no confirmation, time change, cancellation or review request.
+4. **Додај ја свирката.** The gig is saved as accepted ("Рачно додадена" in the list), its time disappears from the public booking page, and a confirmed event appears on the Gigs calendar.
+
+Bookable hours, notice and the booking horizon do not apply, and past dates are allowed (to record a gig that already happened). A gig that has already ended gets no calendar event; if it has an email and ended in the last 60 days, the client gets a review request at the next hourly run.
+
+- **Another request or gig at that time**: the gig is not added and the message names that booking's code. There is no override: move or cancel the other booking first.
+- **Something busy in Google Calendar or a blocked date at that time**: a warning lists the busy times, with **Додај сепак** (add anyway). That is normal when you already typed the gig into Google by hand: add it anyway, then delete your hand-made event, because the site now has its own.
+
+**Block dates off** (plan section 20): admin, **Блокирани датуми** > **Додај блок**.
+
+- "Цели денови" (on by default) blocks from midnight of the first day to midnight after the last day. Untick it to block from a start time on the first day to an end time on the last day.
+- The note is only for you. Visitors just see those dates and times as unavailable.
+- Requests and gigs already inside the block are **not** changed. The block is saved and shows a red-bordered list of them, so you can cancel or decline any that cannot go ahead.
+- **Измени** changes a block; **Избриши** removes it and the time is free again straight away.
+- Blocks are never written to Google Calendar. The page lists current and upcoming blocks.
+
 ## Deployment
 
 To be written by the agent in milestone 13.
@@ -232,6 +254,24 @@ To be written by the agent in milestone 13.
 ## Decisions
 
 Decisions the agent made that the plan does not cover. Newest first.
+
+- 2026-11-23, milestone 9:
+  - **Add gig** is one database function, `create_manual_gig` (migration `0008`). It takes the same lock as booking creation, Change time and the hourly job, expires lapsed holds first (edge case 1: they are free; their events are deleted and their clients told, as everywhere else), and inserts the booking as `source = 'manual'`, `accepted`, `decided_at = expires_at = now`. On an overlap it returns the clashing booking's code. Only the server key may run it (checked live: the publishable key is refused, as it is for `blocked_periods`).
+  - **Order of checks**: another booking in the way is checked first and answers 409 `slot_taken` with its code, with no override (edge case 13), so "Add anyway" is never offered for a gig that cannot be added. Then, unless `force`, a fresh read of the calendars plus the blocked periods over the gig's block range answers 409 `calendar_conflict` (edge case 14). The database still refuses an overlap on insert.
+  - Length: 15 minutes to 24 hours in whole minutes, as for Change time. Any start minute, past dates and dates beyond the horizon are allowed (section 19). The API accepts any existing act; the form offers the active ones.
+  - Email, phone and address are optional; empty fields are stored as empty (null). "Email a confirmation" without an email answers 400. No consent box, honeypot or rate limit: only the signed-in artist can send it.
+  - **A gig that has already ended** gets no calendar event, and the hourly job does not create one. If it has an email and ended between 24 hours and 60 days ago, the next job run sends the client a review request (section 11, step 8). The form's help text and README say so.
+  - **Confirmation email** ("Your booking is confirmed"): its own template, in the gig's language, saying "Booking code" instead of "Request code", with the status page link. Sent only when the box is ticked and there is an email. The time changed, cancelled and review emails already skip bookings without an email.
+  - Add gig is a dialog on the Gigs page. The conflict warning lists the busy times only (never event titles) and suggests deleting a hand-made Google event for the same gig. Built so the enquiry's "Create gig" (milestone 10) can open it prefilled.
+  - **Blocked dates**: whole days run from local midnight of the first day to local midnight after the last (23 or 25 hours on clock-change days). Without "whole days", a block is one continuous period from the start time on the first day to the end time on the last day (not a daily window). A local time skipped by the clocks is refused; a repeated one is its first occurrence.
+  - Whether a block is "whole days" is not stored: a block whose two ends are both local midnight shows as whole days when edited. Blocks needed no schema change.
+  - A block that has already ended is refused (most likely a wrong year); one that has started can still be saved and edited. The page lists blocks that have not ended, soonest first. Ended blocks stay in the table, which holds no client data; the plan sets no retention for them.
+  - **Bookings inside a block** (edge case 15) are accepted ones and pending ones whose hold is live, compared by block range (gig plus setup and pack-down). The block is saved anyway; the API returns the list and admin shows it on the block for as long as they overlap. The bookings are never changed.
+  - **Never written to Google**: `lib/blocks.ts` has no calendar dependency at all. The integration test checks that no calendar call is made; the live test checks that adding, editing and deleting a block leaves the day's Gigs calendar events unchanged.
+  - The availability cache is cleared after every block change, as the plan asks. It only holds Google reads; blocks are read from the database on every request, so every server instance sees a change at once.
+  - New sidebar item **Блокирани датуми**, between Gigs and Reviews (the plan's order). `sendJson` in the admin UI can now send DELETE.
+  - **Contrast**: axe found that the secondary accent (`#E0457B`) as text on the card colour is 4.4:1, below 4.5:1. The new dialogs and the overlap warning use a pink left border with normal text instead (`alertText` in `components/admin/ui.ts`). Older admin error messages with the same colours are listed in PROGRESS, "Before launch".
+  - End-to-end: `tests/e2e/manual-gig-live.spec.ts` runs six months ahead (the other live tests use three to five), on the real database and Gigs calendar, with emails in the outbox. It deletes its gig, event and block in a `finally` block, finding them by client name, block note and start time.
 
 - 2026-11-23, milestone 8:
   - **Task 4 (review requests)** runs between the calendar compare and the retention task. For each due gig it first *claims* the booking (stores the token's hash and `review_requested_at`, only if it is still accepted and has had no request), then sends the email; if the email fails, the claim is undone so the next run tries again with a new link. At most 25 per run, 4 emails at a time. The email's idempotency key includes the start of the hash, so a retry with a new link is never swallowed by Resend.

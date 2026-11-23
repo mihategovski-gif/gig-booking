@@ -1,10 +1,11 @@
-// /admin/gigs: accepted gigs, upcoming and past (plan section 9.3).
-// "Add gig" (manual gigs) comes with milestone 9. Warnings: calendar writes
+// /admin/gigs: accepted gigs, upcoming and past (plan section 9.3), and Add
+// gig for gigs agreed by phone (section 19). Warnings: calendar writes
 // that failed (retried by the hourly job) and events the hourly job found
 // changed or deleted directly in Google (section 7.4).
 import type { Metadata } from "next";
 import { DateTime } from "luxon";
 import { Suspense } from "react";
+import { AddGig } from "@/components/admin/add-gig";
 import { GigActions } from "@/components/admin/gig-actions";
 import { card, sectionLabel } from "@/components/admin/ui";
 import { adminBookingService } from "@/lib/admin-data";
@@ -95,9 +96,11 @@ async function Gigs() {
   const ctx = { zone, acts: config.acts };
   const { upcoming, past, syncFailed, mismatched } = splitGigs(bookings, now);
   const f = bookingFormatter("mk", ctx);
+  const actOptions = config.acts.filter((a) => a.isActive).map((a) => ({ id: a.id, name: a.nameMk }));
 
   return (
     <>
+      <AddGig acts={actOptions} zone={zone} today={now.setZone(zone).toISODate()!} />
       {syncFailed.length > 0 && (
         <div role="status" className={`${card} mt-6 border-accent-2`}>
           <p className="font-semibold">{adminT("gigs.syncTitle")}</p>

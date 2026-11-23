@@ -7,6 +7,8 @@ import type { BookingStatus } from "./availability";
 import type { ApiResult } from "./availability-api";
 import type { AdminActionResult, AdminBooking, AdminBookingService } from "./admin-bookings";
 import { adminSettingsSchema, toSettingsForm, type SettingsStore } from "./admin-settings";
+import { BOOKING_LIMITS } from "./booking-request";
+import type { BlockDetails, BlockService } from "./blocks";
 
 const STATUSES = ["pending", "accepted", "declined", "cancelled", "expired"] as const;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -85,6 +87,55 @@ export const changeTimeSchema = z.object({
     .refine((h) => Number.isInteger(Math.round(h * 600) / 10), "Whole minutes only"),
 });
 
+const optionalText = (max: number, min = 1) =>
+  z
+    .string()
+    .trim()
+    .max(max)
+    .nullish()
+    .transform((s) => s || null)
+    .refine((s) => s === null || s.length >= min, `At least ${min} characters`);
+
+/**
+ * POST /api/admin/bookings: Add gig (plan sections 8.2 and 19). The booking
+ * fields of POST /api/bookings, with email, phone and venue address optional,
+ * plus force and sendConfirmation. No consent box and no honeypot: only the
+ * signed-in artist can send it. Length as for Change time.
+ */
+export const manualGigSchema = z.object({
+  acts: z
+    .array(z.string().regex(/^[a-z][a-z0-9_]*$/))
+    .min(1, "Choose at least one act")
+    .max(10)
+    .refine((acts) => new Set(acts).size === acts.length, "Each act may appear only once"),
+  start: z.iso.datetime({ offset: true, message: "Must be an ISO 8601 date and time" }),
+  hours: changeTimeSchema.shape.hours,
+  clientName: z.string().trim().min(1).max(BOOKING_LIMITS.clientName),
+  email: z
+    .string()
+    .trim()
+    .max(BOOKING_LIMITS.email)
+    .nullish()
+    .transform((s) => s || null)
+    .pipe(z.email().nullable()),
+  phone: optionalText(BOOKING_LIMITS.phone, BOOKING_LIMITS.phoneMin),
+  eventType: z.string().trim().min(1).max(BOOKING_LIMITS.eventType),
+  venueName: z.string().trim().min(1).max(BOOKING_LIMITS.venueName),
+  venueAddress: optionalText(BOOKING_LIMITS.venueAddress),
+  guests: z.number().int().positive().max(BOOKING_LIMITS.guestsMax).nullish().transform((g) => g ?? null),
+  notes: optionalText(BOOKING_LIMITS.notes),
+  locale: z.enum(["mk", "en"]),
+  force: z.boolean().optional(),
+  sendConfirmation: z.boolean().optional(),
+});
+
+export async function handleCreateManualGig(body: unknown, service: Pick<AdminBookingService, "createManualGig">): Promise<ApiResult> {
+  const p = manualGigSchema.safeParse(body ?? {});
+  if (!p.success) return invalid(p.error);
+  const result = await service.createManualGig(p.data);
+  return result.ok ? { status: 201, body: { booking: adminBookingJson(result.booking) } } : actionResponse(result);
+}
+
 const statusQuery = z
   .string()
   .transform((s) => s.split(",").map((x) => x.trim()).filter(Boolean))
@@ -130,6 +181,79 @@ export async function handleBookingAction(
       return p.success ? actionResponse(await service.changeTime(id, p.data)) : invalid(p.error);
     }
   }
+}
+
+// ---------------------------------------------------------------------------
+// Blocked dates (plan sections 8.2 and 20)
+// ---------------------------------------------------------------------------
+
+const localDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Must be a date (YYYY-MM-DD)");
+const localTime = z.string().regex(/^\d{2}:\d{2}$/, "Must be a time (HH:MM)");
+
+export const blockSchema = z
+  .object({
+    fromDate: localDate,
+    toDate: localDate,
+    wholeDays: z.boolean(),
+    startTime: localTime.nullish(),
+    endTime: localTime.nullish(),
+    note: z.string().trim().max(200, "At most 200 characters").nullish(),
+  })
+  .superRefine((b, ctx) => {
+    if (b.wholeDays) return;
+    if (!b.startTime) ctx.addIssue({ code: "custom", path: ["startTime"], message: "Needed unless the block is whole days" });
+    if (!b.endTime) ctx.addIssue({ code: "custom", path: ["endTime"], message: "Needed unless the block is whole days" });
+  });
+
+/** A block as admin receives it. The note is private: it only ever goes to admin. */
+export function blockJson(d: BlockDetails) {
+  return {
+    id: d.block.id,
+    start: iso(d.block.start),
+    end: iso(d.block.end),
+    note: d.block.note,
+    ...d.form,
+    overlapping: d.overlapping.map((b) => ({
+      code: b.code,
+      status: b.status,
+      source: b.source,
+      start: iso(b.start),
+      end: iso(b.end),
+      clientName: b.clientName,
+      eventType: b.eventType,
+      acts: b.actIds,
+    })),
+  };
+}
+
+export type BlockJson = ReturnType<typeof blockJson>;
+
+export async function handleListBlocks(service: Pick<BlockService, "list">): Promise<ApiResult> {
+  return { status: 200, body: { blocks: (await service.list()).map(blockJson) } };
+}
+
+export async function handleSaveBlock(
+  id: string | null,
+  body: unknown,
+  service: Pick<BlockService, "create" | "update">,
+): Promise<ApiResult> {
+  if (id !== null && !UUID.test(id)) return { status: 404, body: { error: "not_found" } };
+  const p = blockSchema.safeParse(body ?? {});
+  if (!p.success) return invalid(p.error);
+  const result = id === null ? await service.create(p.data) : await service.update(id, p.data);
+  if (!result.ok) {
+    const out: Record<string, unknown> = { ...result };
+    delete out.ok;
+    delete out.status;
+    return { status: result.status, body: out };
+  }
+  return { status: id === null ? 201 : 200, body: { block: blockJson(result) } };
+}
+
+export async function handleDeleteBlock(id: string, service: Pick<BlockService, "remove">): Promise<ApiResult> {
+  if (!UUID.test(id)) return { status: 404, body: { error: "not_found" } };
+  const result = await service.remove(id);
+  return result.ok ? { status: 200, body: { ok: true } } : { status: 404, body: { error: "not_found" } };
 }
 
 export async function handleGetSettings(store: Pick<SettingsStore, "load">): Promise<ApiResult> {
