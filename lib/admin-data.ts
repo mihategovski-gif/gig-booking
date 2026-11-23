@@ -21,6 +21,7 @@ import {
   parseManualGigResult,
 } from "./db-mappers";
 import { sendEmail } from "./email";
+import { supabaseEnquiryStore } from "./enquiries-data";
 
 function fail(what: string, error: { message: string } | null): never {
   throw new Error(`Could not ${what}${error ? `: ${error.message}` : ""}`);
@@ -180,6 +181,7 @@ export function adminBookingService(): AdminBookingService {
     calendar: googleCalendarWriter(),
     sendEmail: (message) => sendEmail(message),
     appUrl: appUrl(),
+    enquiries: supabaseEnquiryStore,
   });
   return service;
 }

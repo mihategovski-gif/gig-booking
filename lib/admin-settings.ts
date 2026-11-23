@@ -13,7 +13,7 @@ export interface AdminSettings {
 
 export interface SettingsStore {
   load(): Promise<AdminSettings>;
-  /** update_admin_settings (migrations 0005 and 0006): one transaction. */
+  /** update_admin_settings (migrations 0005, 0006 and 0009): one transaction. */
   save(input: AdminSettingsInput): Promise<void>;
 }
 
@@ -55,6 +55,7 @@ export const adminSettingsSchema = z
       pendingExpiryHours: int(1, 720),
       reviewLinkDays: int(1, 365),
       retentionMonths: int(1, 120),
+      enquiryRetentionMonths: int(1, 120),
       blockingCalendarIds: z
         .array(z.string().trim().regex(CALENDAR_ID, "Not a calendar ID (it looks like an email address)"))
         .max(10)
@@ -138,6 +139,7 @@ export function toSettingsForm(s: AdminSettings) {
       pendingExpiryHours: s.settings.pendingExpiryHours,
       reviewLinkDays: s.settings.reviewLinkDays,
       retentionMonths: s.settings.retentionMonths,
+      enquiryRetentionMonths: s.settings.enquiryRetentionMonths,
       blockingCalendarIds: s.settings.blockingCalendarIds,
       gigsCalendarId: s.settings.gigsCalendarId ?? "",
       socialLinks: Object.entries(s.settings.socialLinks).map(([platform, url]) => ({ platform, url: String(url) })),
@@ -179,6 +181,7 @@ export function updateSettingsArgs(input: AdminSettingsInput) {
       pending_expiry_hours: s.pendingExpiryHours,
       review_link_days: s.reviewLinkDays,
       retention_months: s.retentionMonths,
+      enquiry_retention_months: s.enquiryRetentionMonths,
       blocking_calendar_ids: s.blockingCalendarIds,
       gigs_calendar_id: s.gigsCalendarId ?? "",
       social_links: socialLinksRecord(s.socialLinks),

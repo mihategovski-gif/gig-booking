@@ -13,7 +13,7 @@ import { expect, test, type APIRequestContext } from "@playwright/test";
 import { DateTime } from "luxon";
 import { BOOKING_ID_PROPERTY, calendarApi } from "../../lib/calendar";
 import { adminDb, appEventsFor, deleteBookingByCode, findBooking, gigsCalendarId } from "../../scripts/bookings/booking-tools";
-import { ADMIN_EMAIL, DEPLOYED, expectNoAxeViolations, freeDate, outboxEmails, signInAsAdmin } from "./helpers";
+import { ADMIN_EMAIL, DEPLOYED, expectNoAxeViolations, freeDate, outboxEmails, signInAsAdmin, takeTurn } from "./helpers";
 
 const ZONE = "Europe/Skopje";
 const MONTHS_AHEAD = 6;
@@ -65,6 +65,8 @@ async function testGigs(since: string) {
 
 test("the artist adds a gig and blocks a date; the public calendar and the Gigs calendar follow", async ({ page, request }, testInfo) => {
   test.skip(testInfo.project.name !== "desktop", "Writes to the real calendar, so it runs once (desktop project)");
+  // It checks the gig's calendar state, which an hourly job run by another live test may be comparing at the same moment.
+  const release = await takeTurn("hourly-job");
   const startedAt = new Date(Date.now() - 5_000).toISOString();
 
   try {
@@ -204,6 +206,7 @@ test("the artist adds a gig and blocks a date; the public calendar and the Gigs 
     expect((await slotsOn(request, date)).map(localStart)).toContain("10:00");
     expect((await gigsEventsOn(date)).map((e) => e.id).sort()).toEqual(eventsNow.map((e) => e.id).sort());
   } finally {
+    release();
     for (const id of await testBlocks(startedAt)) {
       const { error } = await adminDb().from("blocked_periods").delete().eq("id", id);
       if (error) throw new Error(`Could not delete test block: ${error.message}`);

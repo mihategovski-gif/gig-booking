@@ -8,6 +8,7 @@ import { DateTime } from "luxon";
 import { createTranslator } from "next-intl";
 import en from "@/messages/en.json";
 import mk from "@/messages/mk.json";
+import type { Enquiry } from "./enquiries";
 import type { AdminReview } from "./reviews";
 import { formatSlotLabel } from "./time";
 import type { Act, ActId } from "./types";
@@ -101,6 +102,9 @@ export function bookingFormatter(locale: Locale, ctx: Pick<TemplateContext, "zon
     timeRange: (start: DateTime, end: DateTime) => formatSlotLabel({ start, end }, ctx.zone),
     dateAtTime: (dt: DateTime) => t("Emails.common.dateAtTime" as never, { date: dateLong(dt), time: time(dt) } as never) as string,
     hours,
+    /** A length in hours, e.g. "4 h" / "4 ч.". */
+    hoursValue: (h: number) =>
+      t("Book.hoursValue" as never, { hours: String(Math.round(h * 10) / 10).replace(".", c("decimalSeparator")) } as never) as string,
     acts,
   };
 }
@@ -414,5 +418,64 @@ export function calendarAccessLostEmail(input: {
     { kind: "p", text: k("steps", { serviceAccount: input.serviceAccountEmail || "?", permission }) },
     { kind: "link", label: k("adminLink"), url: `${input.appUrl}/admin` },
     { kind: "small", text: k("onceADay") },
+  ]);
+}
+
+// ---------------------------------------------------------------------------
+// Enquiries (plan sections 10 and 23)
+// ---------------------------------------------------------------------------
+
+export const adminEnquiryUrl = (appUrl: string, id: string) => `${appUrl}/admin/enquiries#enquiry-${id}`;
+
+/** The enquiry's own rows: what the client asked about. Optional fields that were left empty say so. */
+function enquiryRows(f: Formatter, e: Enquiry, zone: string): [string, string][] {
+  const none = f.t("Emails.enquiry.notGiven");
+  return [
+    [f.t("Emails.enquiry.desiredDate"), f.dateLong(DateTime.fromISO(e.desiredDate, { zone }))],
+    [f.t("Emails.enquiry.preferredStart"), e.preferredStart ?? none],
+    [f.t("Emails.common.length"), e.hours != null ? f.hoursValue(e.hours) : none],
+    [f.t("Emails.common.acts"), e.actIds.length > 0 ? f.acts(e.actIds) : none],
+  ];
+}
+
+/**
+ * Client: the enquiry arrived. Says plainly that it is a question, not a
+ * booking: nothing is held, and the artist replies directly (edge case 17).
+ * No status link: an enquiry has no status page.
+ */
+export function enquiryReceivedEmail(e: Enquiry, ctx: TemplateContext): EmailContent {
+  const f = bookingFormatter(e.locale, ctx);
+  const date = f.dateLong(DateTime.fromISO(e.desiredDate, { zone: ctx.zone }));
+  const rows = enquiryRows(f, e, ctx.zone);
+  if (e.message) rows.push([f.t("Emails.enquiry.message"), e.message]);
+  return render(e.locale, f.t("Emails.enquiryReceived.subject", { date }), [
+    { kind: "p", text: f.t("Emails.common.greeting", { name: e.clientName }) },
+    { kind: "p", text: f.t("Emails.enquiryReceived.intro") },
+    { kind: "p", text: f.t("Emails.enquiryReceived.notABooking"), strong: true },
+    { kind: "rows", rows },
+    { kind: "p", text: f.t("Emails.enquiryReceived.reply") },
+    { kind: "p", text: f.t("Emails.common.signature") },
+    { kind: "small", text: f.t("Emails.common.automatic") },
+  ]);
+}
+
+/** Artist (Macedonian): a new enquiry, with everything needed to reply and a link to admin Enquiries. */
+export function newEnquiryArtistEmail(e: Enquiry, ctx: TemplateContext): EmailContent {
+  const f = bookingFormatter("mk", ctx);
+  const date = f.dateLong(DateTime.fromISO(e.desiredDate, { zone: ctx.zone }));
+  const rows = enquiryRows(f, e, ctx.zone);
+  rows.push(
+    [f.t("Emails.common.clientName"), e.clientName],
+    [f.t("Emails.common.email"), e.email],
+    [f.t("Emails.common.phone"), e.phone ?? f.t("Emails.enquiry.notGiven")],
+    [f.t("Emails.enquiry.language"), f.t(`Emails.enquiry.locale.${e.locale}`)],
+  );
+  if (e.message) rows.push([f.t("Emails.enquiry.message"), e.message]);
+  return render("mk", f.t("Emails.newEnquiry.subject", { date, name: e.clientName }), [
+    { kind: "p", text: f.t("Emails.newEnquiry.intro") },
+    { kind: "p", text: f.t("Emails.newEnquiry.notABooking"), strong: true },
+    { kind: "rows", rows },
+    { kind: "link", label: f.t("Emails.newEnquiry.adminLink"), url: adminEnquiryUrl(ctx.appUrl, e.id) },
+    { kind: "small", text: f.t("Emails.newEnquiry.adminNote") },
   ]);
 }

@@ -118,6 +118,17 @@ export const supabaseCronStore: CronStore = {
     if (error) fail("delete old requests", error);
     return (data ?? []).map((row) => String(row.code));
   },
+
+  async deleteClosedEnquiriesBefore(cutoff) {
+    const { data, error } = await db()
+      .from("enquiries")
+      .delete()
+      .eq("status", "closed")
+      .lt("created_at", isoOf(cutoff))
+      .select("id");
+    if (error) fail("delete old enquiries", error);
+    return (data ?? []).length;
+  },
 };
 
 let job: HourlyJob | null = null;

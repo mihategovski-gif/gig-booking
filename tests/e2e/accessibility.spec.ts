@@ -38,3 +38,28 @@ test("the skip link is the first thing Tab reaches and moves to the content", as
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL(/#main$/);
 });
+
+// The "ask anyway" enquiry form (milestone 10), empty and with its error
+// messages. Nothing is sent: the form checks the fields before sending.
+for (const [path, link, submit] of [
+  ["/en/book?acts=dj", "Is your date not free? Ask anyway", "Send question"],
+  ["/mk/book", "Вашиот датум не е слободен? Прашајте сепак", "Испрати прашање"],
+] as const) {
+  test(`no accessibility violations on the enquiry form at ${path}, also with errors`, async ({ page }) => {
+    let posted = false;
+    page.on("request", (r) => {
+      if (r.url().includes("/api/enquiries")) posted = true;
+    });
+    await page.goto(path);
+    await page.getByRole("button", { name: link }).click();
+    const form = page.getByTestId("enquiry-form");
+    await expect(form).toBeVisible();
+    await expect(page.locator("h1")).toHaveCount(1);
+    await expectNoAxeViolations(page);
+    await form.getByRole("button", { name: submit }).click();
+    await expect(form.getByRole("alert")).toBeVisible();
+    await expect(form.locator('[aria-invalid="true"]')).toHaveCount(4); // date, name, email, consent
+    await expectNoAxeViolations(page);
+    expect(posted).toBe(false);
+  });
+}

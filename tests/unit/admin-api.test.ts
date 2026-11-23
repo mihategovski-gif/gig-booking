@@ -64,6 +64,7 @@ function settings(): AdminSettings {
       pendingExpiryHours: 72,
       reviewLinkDays: 60,
       retentionMonths: 12,
+      enquiryRetentionMonths: 12,
       blockingCalendarIds: ["artist@gmail.com"],
       gigsCalendarId: "gigs@group.calendar.google.com",
       socialLinks: { Instagram: "https://instagram.com/a" },

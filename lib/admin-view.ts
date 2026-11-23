@@ -7,6 +7,8 @@ import mk from "@/messages/mk.json";
 import { adminBookingJson, type AdminBookingJson } from "./admin-api";
 import type { AdminBooking } from "./admin-bookings";
 import { bookingFormatter } from "./email-templates";
+import type { Enquiry } from "./enquiries";
+import { enquiryJson, type EnquiryJson } from "./enquiries-api";
 import type { AdminReview } from "./reviews";
 import { adminReviewJson, type AdminReviewJson } from "./reviews-api";
 import type { Act } from "./types";
@@ -111,5 +113,28 @@ export function reviewView(r: AdminReview, ctx: { zone: string; acts: Pick<Act, 
     gigLabel: `${f.dateLong(r.start)}, ${f.timeRange(r.start, r.end)}`,
     actsLabel: f.acts(r.actIds),
     receivedLabel: f.dateAtTime(r.createdAt),
+  };
+}
+
+export interface EnquiryView extends EnquiryJson {
+  statusLabel: string;
+  desiredDateLabel: string;
+  lengthLabel: string | null;
+  actsLabel: string | null;
+  receivedLabel: string;
+  localeLabel: string;
+}
+
+/** One enquiry for the admin Enquiries page. */
+export function enquiryView(e: Enquiry, ctx: { zone: string; acts: Pick<Act, "id" | "nameMk" | "nameEn">[] }): EnquiryView {
+  const f = bookingFormatter("mk", ctx);
+  return {
+    ...enquiryJson(e),
+    statusLabel: adminT(`enquiries.status.${e.status}`),
+    desiredDateLabel: f.dateLong(DateTime.fromISO(e.desiredDate, { zone: ctx.zone })),
+    lengthLabel: e.hours != null ? f.hoursValue(e.hours) : null,
+    actsLabel: e.actIds.length > 0 ? f.acts(e.actIds) : null,
+    receivedLabel: f.dateAtTime(e.createdAt),
+    localeLabel: adminT(e.locale === "en" ? "enquiries.localeEn" : "enquiries.localeMk"),
   };
 }

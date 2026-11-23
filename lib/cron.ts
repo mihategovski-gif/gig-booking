@@ -1,6 +1,6 @@
 // The hourly job (plan section 12), called by POST /api/cron/hourly.
 //
-// Tasks 1 to 5:
+// Tasks 1 to 6:
 //   1. expire pending bookings whose hold has lapsed: delete their Gigs
 //      calendar events and email the clients,
 //   2. retry calendar writes that failed (and finish ones a stopped server
@@ -10,8 +10,9 @@
 //   4. email review requests: accepted gigs with an email address that ended
 //      at least 24 hours ago and have had no request yet (section 11, step 1),
 //   5. delete declined, expired and cancelled bookings whose gig is more than
-//      `retention_months` (default 12) in the past. Accepted bookings are kept.
-// Task 6 (closed enquiries) comes with enquiries in milestone 10.
+//      `retention_months` (default 12) in the past. Accepted bookings are kept,
+//   6. delete closed enquiries received more than `enquiry_retention_months`
+//      (default 12) ago. New and answered enquiries are kept.
 //
 // Safe to run twice: each task only acts on what is still to do, and changes
 // nothing when there is nothing to do. Two runs never overlap: a run first
@@ -71,6 +72,8 @@ export interface CronStore extends EffectsStore {
   releaseReviewRequest(id: string, tokenHash: string): Promise<void>;
   /** Deletes declined, expired and cancelled bookings that ended before `cutoff`; returns their codes. */
   deleteFinishedBefore(cutoff: DateTime): Promise<string[]>;
+  /** Task 6: deletes closed enquiries received before `cutoff`; returns how many. */
+  deleteClosedEnquiriesBefore(cutoff: DateTime): Promise<number>;
 }
 
 export type TaskResult<T> = ({ ok: true } & T) | { ok: false; error: string };
@@ -100,6 +103,8 @@ export interface JobReport {
   reviewRequests: TaskResult<{ sent: string[]; failed: string[]; more: boolean }>;
   /** Task 5. */
   retention: TaskResult<{ deleted: string[]; cutoff: string }>;
+  /** Task 6. Enquiries have no code, so only the number is reported. */
+  enquiryRetention: TaskResult<{ deleted: number; cutoff: string }>;
 }
 
 export type JobOutcome = { status: "done"; report: JobReport } | { status: "already_running" };
@@ -153,6 +158,10 @@ const isActive = (b: Pick<AdminBooking, "status">) => b.status === "pending" || 
  * - An app event for a booking that should not have it (a second copy, or an
  *   event left for a finished request the booking no longer points to): "extra".
  * - Bookings whose last calendar write failed are skipped: task 2 retries them.
+ * - An active booking that does not point at any event yet is skipped: its
+ *   event may be being written right now (Google has it, the id is not saved
+ *   yet). If the write never finishes, task 2 writes it after 10 minutes and
+ *   any copy left over is then flagged "extra".
  */
 export function findMismatches(
   bookings: AdminBooking[],
@@ -184,6 +193,8 @@ export function findMismatches(
     }
     // Its own event, or one task 2 is about to delete or rewrite.
     if (b.googleEventId === e.id || b.calendarSyncFailed) continue;
+    // Being written right now: the event exists, its id is not saved yet.
+    if (isActive(b) && !b.googleEventId) continue;
     if (!mismatches.has(b.id)) mismatches.set(b.id, { kind: "extra", eventStart: null, eventEnd: null });
   }
   return { mismatches, unknownEvents };
@@ -336,6 +347,12 @@ export function createHourlyJob(deps: HourlyJobDeps) {
     return { deleted: deleted.sort(), cutoff: iso(cutoff) };
   }
 
+  /** Task 6. */
+  async function enquiryRetention(config: AvailabilityConfig, at: DateTime) {
+    const cutoff = at.minus({ months: config.settings.enquiryRetentionMonths });
+    return { deleted: await store.deleteClosedEnquiriesBefore(cutoff), cutoff: iso(cutoff) };
+  }
+
   return {
     async run(): Promise<JobOutcome> {
       const runId = await store.startJob(JOB_NAME, JOB_LEASE_SECONDS);
@@ -375,15 +392,17 @@ export function createHourlyJob(deps: HourlyJobDeps) {
     const compareResult = await run("calendar compare", (c) => compareCalendar(c, now()));
     const reviewResult = await run("review requests", (c) => reviewRequests(c, now()));
     const retentionResult = await run("retention", (c) => retention(c, now()));
+    const enquiryResult = await run("enquiry retention", (c) => enquiryRetention(c, now()));
     return {
       startedAt: iso(started),
       finishedAt: iso(now()),
-      ok: [expireResult, retryResult, compareResult, reviewResult, retentionResult].every((r) => r.ok),
+      ok: [expireResult, retryResult, compareResult, reviewResult, retentionResult, enquiryResult].every((r) => r.ok),
       expire: expireResult,
       calendarRetry: retryResult,
       calendarCompare: compareResult,
       reviewRequests: reviewResult,
       retention: retentionResult,
+      enquiryRetention: enquiryResult,
     };
   }
 }
@@ -399,6 +418,7 @@ function failedReport(started: DateTime, finished: DateTime): JobReport {
     calendarCompare: failed,
     reviewRequests: failed,
     retention: failed,
+    enquiryRetention: failed,
   };
 }
 
@@ -414,6 +434,7 @@ export function summary(r: JobReport): string {
     ),
     part("review requests", r.reviewRequests, (v) => `${v.sent.length} sent, ${v.failed.length} failed`),
     part("deleted", r.retention, (v) => `${v.deleted.length}`),
+    part("closed enquiries deleted", r.enquiryRetention, (v) => `${v.deleted}`),
   ].join("; ") + ` (${ms} ms)`;
 }
 

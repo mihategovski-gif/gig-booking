@@ -7,7 +7,7 @@ import { useTranslations } from "next-intl";
 import { useEffect, useId, useRef, useState } from "react";
 import { Stars } from "@/components/site/stars";
 import type { ReviewView } from "@/lib/admin-view";
-import { btnPrimary, btnSecondary, card, input, label, sendJson } from "./ui";
+import { alertText, btnPrimary, btnSecondary, card, input, label, sendJson } from "./ui";
 
 export function AdminReviewCard({ view }: { view: ReviewView }) {
   const t = useTranslations("Admin");
@@ -98,7 +98,7 @@ export function AdminReviewCard({ view }: { view: ReviewView }) {
       )}
 
       {error && (
-        <p role="alert" className="mt-4 text-accent-2">
+        <p role="alert" className={`mt-4 ${alertText}`}>
           {error}
         </p>
       )}

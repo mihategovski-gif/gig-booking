@@ -21,6 +21,7 @@ function report(ok = true): JobReport {
     calendarCompare: ok ? { ok: true, checkedBookings: 2, checkedEvents: 2, flagged: [], cleared: [], stillFlagged: 0, unknownEvents: 0 } : { ok: false, error: "calendar: permission" },
     reviewRequests: { ok: true, sent: ["BBBBBBBBBB"], failed: [], more: false },
     retention: { ok: true, deleted: [], cutoff: "2026-06-01T10:00:00Z" },
+    enquiryRetention: { ok: true, deleted: 0, cutoff: "2026-06-01T10:00:00Z" },
   };
 }
 
@@ -85,7 +86,7 @@ describe("handleCronRequest", () => {
 
 describe("summary", () => {
   it("is one line of counts, with failures named", () => {
-    expect(summary(report())).toBe("expired 1; calendar retried 0 fixed, 0 still failing; calendar compared 0 flagged, 0 cleared, 0 still flagged; review requests 1 sent, 0 failed; deleted 0 (2000 ms)");
+    expect(summary(report())).toBe("expired 1; calendar retried 0 fixed, 0 still failing; calendar compared 0 flagged, 0 cleared, 0 still flagged; review requests 1 sent, 0 failed; deleted 0; closed enquiries deleted 0 (2000 ms)");
     expect(summary(report(false))).toContain("calendar compared FAILED (calendar: permission)");
   });
 });
@@ -168,6 +169,16 @@ describe("findMismatches", () => {
     expect(mismatches.get("1")?.kind).toBe("extra");
     expect(mismatches.get("2")?.kind).toBe("extra");
     expect(unknownEvents).toBe(1);
+  });
+
+  it("does not flag an event whose active booking has not saved its id yet (written right now)", () => {
+    // Add gig or a booking request: Google has created the event, the booking does not point at it yet.
+    const { mismatches } = findMismatches(
+      [booking("1", { googleEventId: null }), booking("2", { status: "pending", googleEventId: null })],
+      [event("new-1", "1"), event("new-2", "2")],
+      NOW,
+    );
+    expect(mismatches.size).toBe(0);
   });
 
   it("skips what task 2 handles and gigs that are over", () => {

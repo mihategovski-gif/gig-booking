@@ -1,5 +1,6 @@
 // Admin screens behind sign-in: sidebar (Requests with count, Gigs, Blocked
-// dates, Reviews with count, Settings, calendar connection status, sign out) and the
+// dates, Enquiries with the number of new ones, Reviews with count, Settings,
+// calendar connection status, sign out) and the
 // "calendar access lost" banner.
 // Everything that reads data streams in behind Suspense and renders nothing
 // without the admin's session; each page checks the session itself too.
@@ -11,6 +12,7 @@ import { calendarStatusStore, livePendingCount } from "@/lib/admin-data";
 import { isAdminSession } from "@/lib/admin-session";
 import { adminT } from "@/lib/admin-view";
 import { supabaseAvailabilityData } from "@/lib/availability-data";
+import { newEnquiryCount } from "@/lib/enquiries-data";
 import { pendingReviewCount } from "@/lib/reviews-data";
 
 async function PendingCount() {
@@ -35,6 +37,17 @@ async function ReviewCount() {
   );
 }
 
+async function EnquiryCount() {
+  if (!(await isAdminSession())) return null;
+  const count = await newEnquiryCount().catch(() => 0);
+  if (count === 0) return null;
+  return (
+    <span className="rounded-full bg-accent px-2 text-sm font-semibold text-bg" aria-label={adminT("nav.newEnquiries", { count })}>
+      {count}
+    </span>
+  );
+}
+
 async function loadStatus() {
   const [status, config] = await Promise.all([calendarStatusStore.get(), supabaseAvailabilityData.loadConfig()]);
   return { status, settings: config.settings };
@@ -48,7 +61,9 @@ async function CalendarStatusLine() {
   return (
     <p className="text-sm text-text-secondary" data-testid="calendar-status">
       {adminT("calendarStatus.label")}:{" "}
-      <span className={state === "ok" ? "text-text" : "font-semibold text-accent-2"}>{adminT(`calendarStatus.${state}`)}</span>
+      <span className={state === "ok" ? "text-text" : "font-semibold text-text underline decoration-accent-2 decoration-2 underline-offset-4"}>
+        {adminT(`calendarStatus.${state}`)}
+      </span>
     </p>
   );
 }
@@ -76,6 +91,11 @@ export default function PanelLayout({ children }: { children: React.ReactNode })
             pendingCount={
               <Suspense fallback={null}>
                 <PendingCount />
+              </Suspense>
+            }
+            enquiryCount={
+              <Suspense fallback={null}>
+                <EnquiryCount />
               </Suspense>
             }
             reviewCount={

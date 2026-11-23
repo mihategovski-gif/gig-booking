@@ -5,13 +5,24 @@ import { usePathname } from "next/navigation";
 import { useTranslations } from "next-intl";
 import type { ReactNode } from "react";
 
-export function AdminNav({ pendingCount, reviewCount }: { pendingCount: ReactNode; reviewCount: ReactNode }) {
+type Href = "/admin" | "/admin/gigs" | "/admin/blocks" | "/admin/enquiries" | "/admin/reviews" | "/admin/settings";
+
+export function AdminNav({
+  pendingCount,
+  enquiryCount,
+  reviewCount,
+}: {
+  pendingCount: ReactNode;
+  enquiryCount: ReactNode;
+  reviewCount: ReactNode;
+}) {
   const t = useTranslations("Admin.nav");
   const pathname = usePathname();
-  const items: { href: "/admin" | "/admin/gigs" | "/admin/blocks" | "/admin/reviews" | "/admin/settings"; label: string; extra?: ReactNode }[] = [
+  const items: { href: Href; label: string; extra?: ReactNode }[] = [
     { href: "/admin", label: t("requests"), extra: pendingCount },
     { href: "/admin/gigs", label: t("gigs") },
     { href: "/admin/blocks", label: t("blocks") },
+    { href: "/admin/enquiries", label: t("enquiries"), extra: enquiryCount },
     { href: "/admin/reviews", label: t("reviews"), extra: reviewCount },
     { href: "/admin/settings", label: t("settings") },
   ];

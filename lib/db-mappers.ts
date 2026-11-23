@@ -5,6 +5,7 @@ import type { BookingStatus, Interval } from "./availability";
 import type { AdminBooking, CalendarMismatch, ChangeTimeDbResult, ManualGigDbResult, NewManualGigRow } from "./admin-bookings";
 import type { Block, OverlappingBooking } from "./blocks";
 import type { CalendarStatus } from "./calendar-health";
+import type { Enquiry, EnquiryStatus } from "./enquiries";
 import type { InsertResult, NewBookingRow, StoredBookingDetails } from "./bookings";
 import type { AdminReview, PublicReview, ReviewLinkBooking, ReviewStats, SubmitResult } from "./reviews";
 import type { Act, BookableHours, Settings } from "./types";
@@ -29,6 +30,7 @@ export function mapSettingsRow(row: Row): Settings {
     pendingExpiryHours: num(row.pending_expiry_hours),
     reviewLinkDays: num(row.review_link_days),
     retentionMonths: row.retention_months == null ? 12 : num(row.retention_months),
+    enquiryRetentionMonths: row.enquiry_retention_months == null ? 12 : num(row.enquiry_retention_months),
     blockingCalendarIds: Array.isArray(row.blocking_calendar_ids) ? row.blocking_calendar_ids.map(String) : [],
     gigsCalendarId: row.gigs_calendar_id == null ? null : String(row.gigs_calendar_id),
     socialLinks: (row.social_links as Record<string, string> | null) ?? {},
@@ -384,3 +386,35 @@ export function parseSubmitReviewResult(value: unknown): SubmitResult {
 export const ADMIN_REVIEW_SELECT =
   "id, booking_id, rating, body, display_name, status, artist_reply, created_at, decided_at, " +
   "bookings!inner(code, client_name, event_type, starts_at, ends_at, booking_acts(act_id))";
+
+// ---------------------------------------------------------------------------
+// Enquiries (milestone 10)
+// ---------------------------------------------------------------------------
+
+/**
+ * An enquiries row. The linked gig's code comes from Supabase's embedded
+ * `booking: { code }` or a plain `booking_code` column. `desired_date` must
+ * arrive as text (YYYY-MM-DD): select it as `desired_date::text` where a
+ * driver would turn it into a Date.
+ */
+export function mapEnquiryRow(row: Row): Enquiry {
+  const status = String(row.status);
+  const embedded = row.booking as { code?: unknown } | null | undefined;
+  const code = row.booking_code ?? embedded?.code ?? null;
+  return {
+    id: String(row.id),
+    status: (["new", "answered", "closed"].includes(status) ? status : "new") as EnquiryStatus,
+    desiredDate: String(row.desired_date).slice(0, 10),
+    preferredStart: row.preferred_start == null ? null : String(row.preferred_start).slice(0, 5),
+    hours: row.hours == null ? null : num(row.hours),
+    actIds: Array.isArray(row.act_ids) ? row.act_ids.map(String) : [],
+    clientName: String(row.client_name),
+    email: String(row.email),
+    phone: row.phone == null ? null : String(row.phone),
+    message: row.message == null ? null : String(row.message),
+    locale: row.locale === "en" ? "en" : "mk",
+    bookingId: row.booking_id == null ? null : String(row.booking_id),
+    bookingCode: code == null ? null : String(code),
+    createdAt: tsOf(row.created_at).toUTC(),
+  };
+}

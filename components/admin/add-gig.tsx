@@ -7,6 +7,8 @@
 // - Something busy in Google Calendar or a blocked period: a warning with
 //   "Add anyway", which suggests deleting a hand-made event for the same gig
 //   (edge case 14).
+// - From an enquiry ("Create gig", section 23): the form opens prefilled and
+//   saving links the enquiry to the gig and marks it answered.
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useId, useRef, useState } from "react";
@@ -16,7 +18,7 @@ import { alertText, btnPrimary, btnSecondary, input, label, sendJson } from "./u
 
 type Conflict = { start: string; end: string };
 
-interface Form {
+export interface AddGigForm {
   acts: string[];
   date: string;
   start: string;
@@ -33,7 +35,27 @@ interface Form {
   sendConfirmation: boolean;
 }
 
-export function AddGig({ acts, zone, today }: { acts: { id: string; name: string }[]; zone: string; today: string }) {
+type Form = AddGigForm;
+
+export function AddGig({
+  acts,
+  zone,
+  today,
+  prefill,
+  enquiryId,
+  triggerLabel,
+  className = "mt-6",
+}: {
+  acts: { id: string; name: string }[];
+  zone: string;
+  today: string;
+  /** Values the form opens with, e.g. from an enquiry. */
+  prefill?: Partial<AddGigForm>;
+  /** Create gig from this enquiry. */
+  enquiryId?: string;
+  triggerLabel?: string;
+  className?: string;
+}) {
   const t = useTranslations("Admin");
   const router = useRouter();
   const id = useId();
@@ -70,7 +92,7 @@ export function AddGig({ acts, zone, today }: { acts: { id: string; name: string
   };
 
   function open() {
-    setForm(empty);
+    setForm({ ...empty, ...prefill });
     setError(null);
     setConflicts(null);
     setAdded(null);
@@ -104,13 +126,20 @@ export function AddGig({ acts, zone, today }: { acts: { id: string; name: string
       locale: form.locale,
       sendConfirmation: form.sendConfirmation,
       force,
+      ...(enquiryId ? { enquiryId } : {}),
     });
     setBusy(false);
 
     if (reply.status === 201) {
       const code = String((reply.body.booking as { code?: string } | undefined)?.code ?? "");
       dialogRef.current?.close();
-      setAdded(code);
+      setAdded(
+        !enquiryId
+          ? t("gigs.added", { code })
+          : reply.body.enquiryLinked === true
+            ? t("enquiries.gigCreated", { code })
+            : t("enquiries.gigCreatedNotLinked", { code }),
+      );
       router.refresh();
       return;
     }
@@ -142,13 +171,13 @@ export function AddGig({ acts, zone, today }: { acts: { id: string; name: string
   );
 
   return (
-    <div className="mt-6">
+    <div className={className}>
       <button type="button" className={btnPrimary} onClick={open}>
-        {t("gigs.add")}
+        {triggerLabel ?? t("gigs.add")}
       </button>
       {added && (
         <p role="status" className="mt-3 text-text" data-testid="gig-added">
-          {t("gigs.added", { code: added })}
+          {added}
         </p>
       )}
 

@@ -39,10 +39,12 @@ async function HowLong({ locale }: { locale: Locale }) {
   const t = await getTranslations({ locale, namespace: "Privacy.howLong" });
   let hours = 72;
   let months = 12;
+  let enquiryMonths = 12;
   try {
     const { settings } = await loadSiteConfig();
     hours = settings.pendingExpiryHours;
     months = settings.retentionMonths;
+    enquiryMonths = settings.enquiryRetentionMonths;
   } catch (error) {
     console.error(`privacy page: settings unavailable (${error instanceof Error ? error.message : "unknown error"})`);
   }
@@ -52,6 +54,7 @@ async function HowLong({ locale }: { locale: Locale }) {
       <li>{t("finished", { months })}</li>
       <li>{t("accepted")}</li>
       <li>{t("reviews")}</li>
+      <li>{t("enquiries", { months: enquiryMonths })}</li>
       <li>{t("emails")}</li>
       <li>{t("ip")}</li>
     </ul>
@@ -85,6 +88,7 @@ export default async function PrivacyPage({ params }: PageProps<"/[locale]/priva
             <li>{t("what.booking")}</li>
             <li>{t("what.record")}</li>
             <li>{t("what.review")}</li>
+            <li>{t("what.enquiry")}</li>
           </ul>
           <p>{t("what.nothingElse")}</p>
         </Section>
@@ -92,6 +96,7 @@ export default async function PrivacyPage({ params }: PageProps<"/[locale]/priva
         <Section id="why" heading={t("why.heading")}>
           <p>{t("why.body")}</p>
           <p>{t("why.reviews")}</p>
+          <p>{t("why.enquiries")}</p>
           <p>{t("why.never")}</p>
         </Section>
 

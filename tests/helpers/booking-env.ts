@@ -10,6 +10,7 @@ import { createAvailabilityService, type AvailabilityData, type StoredBooking } 
 import { createCalendarHealth, type CalendarStatusStore } from "@/lib/calendar-health";
 import { createBookingService, type BookingStore } from "@/lib/bookings";
 import { createBlockService, type BlockStore } from "@/lib/blocks";
+import { createEnquiryService, type EnquiryStore } from "@/lib/enquiries";
 import {
   BOOKING_ID_PROPERTY,
   CalendarError,
@@ -31,6 +32,7 @@ import {
   mapAdminBookingRow,
   mapAdminReviewRow,
   mapCalendarStatusRow,
+  mapEnquiryRow,
   mapPublicReviewRow,
   mapReviewLinkRow,
   mapReviewStatsRow,
@@ -239,6 +241,41 @@ export function sqlBlockStore(db: SqlClient): BlockStore {
   };
 }
 
+const ENQUIRY_SELECT = `select e.*, e.desired_date::text as desired_date, e.preferred_start::text as preferred_start,
+         e.hours::float8 as hours, b.code as booking_code
+    from enquiries e left join bookings b on b.id = e.booking_id`;
+
+/** The enquiry store of lib/enquiries-data.ts, on the test database. */
+export function sqlEnquiryStore(db: SqlClient): EnquiryStore {
+  const one = async (id: string) => {
+    const { rows } = await db.query<Record<string, unknown>>(`${ENQUIRY_SELECT} where e.id = $1`, [id]);
+    return rows[0] ? mapEnquiryRow(rows[0]) : null;
+  };
+  return {
+    async insert(row) {
+      const { rows } = await db.query<{ id: string }>(
+        `insert into enquiries (desired_date, preferred_start, hours, act_ids, client_name, email, phone, message, locale)
+         values ($1, $2, $3, $4::text[], $5, $6, $7, $8, $9) returning id::text as id`,
+        [row.desiredDate, row.preferredStart, row.hours, row.actIds, row.clientName, row.email, row.phone, row.message, row.locale],
+      );
+      return (await one(rows[0].id))!;
+    },
+    async list() {
+      const { rows } = await db.query<Record<string, unknown>>(`${ENQUIRY_SELECT} order by e.created_at desc`);
+      return rows.map(mapEnquiryRow);
+    },
+    get: one,
+    async setStatus(id, status) {
+      const { rows } = await db.query("update enquiries set status = $2::enquiry_status where id = $1 returning id", [id, status]);
+      return rows.length === 1;
+    },
+    async linkBooking(id, bookingId) {
+      const { rows } = await db.query("update enquiries set booking_id = $2, status = 'answered' where id = $1 returning id", [id, bookingId]);
+      return rows.length === 1;
+    },
+  };
+}
+
 /** The hourly job's store of lib/cron-data.ts, on the test database. */
 export function sqlCronStore(db: SqlClient): CronStore {
   const admin = sqlAdminBookingStore(db);
@@ -306,6 +343,10 @@ export function sqlCronStore(db: SqlClient): CronStore {
         [cutoff.toUTC().toISO()],
       );
       return rows.map((r) => r.code);
+    },
+    async deleteClosedEnquiriesBefore(cutoff) {
+      const { rows } = await db.query("delete from enquiries where status = 'closed' and created_at < $1 returning id", [cutoff.toUTC().toISO()]);
+      return rows.length;
     },
   };
 }
@@ -524,6 +565,17 @@ export async function bookingEnv(t: TestDb, options: { now?: () => DateTime } = 
     now: options.now,
     log: (line) => logs.push(line),
   });
+  const enquiryStore = sqlEnquiryStore(t.db);
+  const enquiries = createEnquiryService({
+    store: enquiryStore,
+    loadConfig: () => data.loadConfig(),
+    sendEmail,
+    adminEmail: ADMIN_EMAIL,
+    appUrl: APP_URL,
+    now: options.now,
+    log: (line) => logs.push(line),
+  });
+
   const adminStore = sqlAdminBookingStore(t.db);
   const admin = createAdminBookingService({
     store: adminStore,
@@ -532,6 +584,7 @@ export async function bookingEnv(t: TestDb, options: { now?: () => DateTime } = 
     calendar,
     sendEmail,
     appUrl: APP_URL,
+    enquiries: enquiryStore,
     now: options.now,
     log: (line) => logs.push(line),
   });
@@ -593,6 +646,8 @@ export async function bookingEnv(t: TestDb, options: { now?: () => DateTime } = 
     settingsStore: sqlSettingsStore(t.db, data),
     blocks,
     blockStore,
+    enquiries,
+    enquiryStore,
     /** How many times a block change cleared the availability cache. */
     cacheClears: () => cacheClears,
     failEmails(on: boolean) {

@@ -2,7 +2,9 @@
 
 // Booking wizard (plan section 9.2): acts and length, date, start time, a
 // summary bar, then the details form. Free dates and times come from
-// GET /api/availability; the request goes to POST /api/bookings.
+// GET /api/availability; the request goes to POST /api/bookings. The link
+// under the calendar opens the "ask anyway" enquiry form (section 23) with the
+// acts and length chosen so far.
 
 import { DateTime } from "luxon";
 import { useRouter } from "next/navigation";
@@ -12,6 +14,7 @@ import { z } from "zod";
 import { bookingRequestSchema, invalidDetailFields, type DetailField } from "@/lib/booking-request";
 import { addMonths, monthGrid, type PublicBookingConfig } from "@/lib/booking-wizard";
 import { DetailsForm, emptyDetails, type DetailsValues } from "./details-form";
+import { EnquiryForm } from "./enquiry-form";
 
 type Locale = "mk" | "en";
 
@@ -59,7 +62,7 @@ export function BookingWizard({
   const [selectedStart, setSelectedStart] = useState<string | null>(null);
   // Bumped to read availability again after "slot taken".
   const [reload, setReload] = useState(0);
-  const [step, setStep] = useState<"choose" | "details">("choose");
+  const [step, setStep] = useState<"choose" | "details" | "enquiry">("choose");
   const [notice, setNotice] = useState<string | null>(null);
 
   const [details, setDetails] = useState<DetailsValues>(emptyDetails);
@@ -237,6 +240,18 @@ export function BookingWizard({
       setFormError(t("errors.generic"));
     }
     setSending(false);
+  }
+
+  // --- enquiry ("ask anyway") -----------------------------------------------------
+  if (step === "enquiry") {
+    return (
+      <EnquiryForm
+        config={config}
+        locale={locale}
+        initial={{ acts, hours, date: selectedDate }}
+        onBack={() => setStep("choose")}
+      />
+    );
   }
 
   // --- details step -------------------------------------------------------------
@@ -453,6 +468,15 @@ export function BookingWizard({
               {Object.values(freeDates).some(Boolean) ? t("freeDatesLegend") : t("noDatesThisMonth")}
             </p>
           )}
+          {/* Also shown while availability cannot be loaded (section 9.2). */}
+          <button
+            type="button"
+            onClick={() => setStep("enquiry")}
+            className="mt-3 min-h-11 text-left font-semibold text-accent underline underline-offset-4 hover:no-underline"
+            data-testid="ask-anyway"
+          >
+            {t("askAnyway")}
+          </button>
         </Panel>
 
         {/* Panel 3: start time */}

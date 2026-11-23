@@ -94,7 +94,7 @@ To send to everyone: Resend > Domains > Add domain, add the DNS records it shows
 
 **Emails in tests.** Unit and integration tests use a fake mailbox. `npm run test:e2e` starts its own dev server with `EMAIL_OUTBOX_FILE` set, which makes the site append each email (recipient, subject, text, HTML) to `.playwright/email-outbox.jsonl` instead of sending it; the tests read that file and check the content. A production build ignores `EMAIL_OUTBOX_FILE`, so it can never swallow real emails. Only `npm run test:e2e:real-email` sends real emails (three, to `ADMIN_EMAIL`), and only when you run it.
 
-Five end-to-end tests use the real database and Gigs calendar with made-up `example.com` clients: two browsers asking for the same time three months ahead at the same moment (milestone 5), the artist accepting, declining, moving and cancelling requests four months ahead (milestone 6), the hourly job five months ahead (milestone 7), reviews of past test gigs (milestone 8), and a manual gig and a blocked date six months ahead (milestone 9). Each deletes its bookings, reviews, blocks and calendar events at the end, also when a check fails.
+Seven end-to-end tests use the real database and Gigs calendar with made-up `example.com` clients: two browsers asking for the same time three months ahead at the same moment (milestone 5), the artist accepting, declining, moving and cancelling requests four months ahead (milestone 6), the hourly job five months ahead (milestone 7), reviews of past test gigs (milestone 8), a manual gig and a blocked date six months ahead (milestone 9), an enquiry turned into a gig seven months ahead, and the admin error messages with test rows eight months ahead (milestone 10). Each deletes its bookings, reviews, blocks, enquiries and calendar events at the end, also when a check fails. None of them ever writes to a blocking calendar.
 
 ## Admin
 
@@ -122,15 +122,16 @@ Sign-in emails are sent by Supabase (Authentication > Emails), not Resend. Supab
 
 ## Hourly job
 
-`POST /api/cron/hourly` runs the scheduled job (plan section 12). It does five things, in this order:
+`POST /api/cron/hourly` runs the scheduled job (plan section 12). It does six things, in this order:
 
 1. **Expires lapsed requests**: a pending request whose hold has run out becomes "expired", its event on the Gigs calendar is deleted and the client gets "Your request has lapsed" with a link to book again.
 2. **Retries calendar writes** that failed (Google down, for example), and finishes ones a server stopped halfway: creates a missing event, confirms an accepted gig's event, deletes the event of a declined, expired or cancelled request.
 3. **Compares the Gigs calendar with the bookings.** If the artist deleted or moved one of the site's events directly in Google, or there is a site event that should not be there, admin shows it: a red box on **Свирки** (what changed, and what to do) and a line on the request card. The site never copies changes back from Google. The flag goes away by itself once the event matches again (fixed in Google, or rewritten by Change time or Accept).
 4. **Sends review requests**: for each accepted gig with an email address that ended at least 24 hours ago and has had no request yet, it emails the client a private review link (see "Reviews"). Gigs whose link would already have stopped working (over 60 days ago) are skipped, as are declined, expired and cancelled requests. If the email cannot be sent, the request is undone and the next run tries again.
 5. **Deletes old finished requests**: declined, expired and cancelled requests whose gig is more than 12 months past (Settings, "Барања што не се одржаа се бришат по (месеци)"). Accepted gigs are kept.
+6. **Deletes old closed enquiries**: enquiries marked "Затворено" that were received more than 12 months ago (Settings, "Затворените прашања се бришат по (месеци)"). New and answered enquiries are kept, and so is any gig made from one.
 
-Deleting old enquiries (plan task 6) is added with enquiries in milestone 10. Every step is safe to repeat: a second run straight after the first finds nothing to do and changes nothing. Two runs never overlap; a run that finds another one working stops with "already running".
+Every step is safe to repeat: a second run straight after the first finds nothing to do and changes nothing. Two runs never overlap; a run that finds another one working stops with "already running".
 
 **On the live site** Netlify calls it every hour (`netlify/functions/hourly.mts`). Scheduled functions only run on the published site, so locally nothing runs by itself.
 
@@ -148,6 +149,7 @@ It runs the job right here against the database and calendar in `.env.local` (yo
   3. Compare the Gigs calendar: 3 upcoming booking(s) and 3 event(s) checked; 1 newly flagged (7TPH3M9FZA: moved), 0 cleared, 0 still flagged
   4. Send review requests: 1 sent (K7M2Q9XWTA), 0 not sent, tried again next run
   5. Delete old finished requests: 0 deleted (declined, expired or cancelled, ended before 2025-11-19)
+  6. Delete old closed enquiries: 0 deleted (closed, received before 2025-11-19)
   Took 2.1 s. Nothing failed.
 ```
 
@@ -167,7 +169,8 @@ and put the same value in `.env.local` and, in milestone 13, in Netlify's enviro
 - `/mk/reviews`, `/en/reviews`: approved reviews, their average and count, and the social links.
 - `/mk/review/<link>`: the review form, opened only from the review-request email. Not indexed by search engines.
 - `/mk/booking/<CODE>`: the client's status page, linked from every email. Shows the status, the request, the artist's message and the email address used. Not indexed by search engines.
-- `/mk/privacy`, `/en/privacy`: the privacy page (see below). The hold time and the retention period on it come from Settings.
+- `/mk/book`, `/en/book`: the booking page. Under the calendar, "Вашиот датум не е слободен? Прашајте сепак" / "Is your date not free? Ask anyway" opens the enquiry form (see "Enquiries").
+- `/mk/privacy`, `/en/privacy`: the privacy page (see below). The hold time and the two retention periods on it come from Settings.
 
 The public pages set no cookies at all (the language cookie of `next-intl` is switched off: the language is always in the address).
 
@@ -205,6 +208,7 @@ The page is written in plain words from what the site actually does. It is not l
 9. **Read the Macedonian text** as a native speaker; it should say the same as the English.
 10. The date at the top ("Last updated: 23 November 2026") should change whenever the text does.
 11. **Reviews** (added in milestone 8): the page says a review is published only after the artist reads it, with the chosen name, event type, act and month; that the artist may reply or take it down but not change it; and that a review is kept as long as its gig. Check that this is how you want to treat reviews, and whether publishing them needs anything more than the client sending the form (the form states plainly what is shown).
+12. **Enquiries** (added in milestone 10): the page says what an enquiry stores, that it is used only to answer the question and reserves nothing, and that closed enquiries are deleted 12 months after they were sent (Settings). New and answered ones are kept until the artist closes them. Check this is how you want to treat them.
 
 ## Reviews
 
@@ -247,6 +251,26 @@ Bookable hours, notice and the booking horizon do not apply, and past dates are 
 - **Измени** changes a block; **Избриши** removes it and the time is free again straight away.
 - Blocks are never written to Google Calendar. The page lists current and upcoming blocks.
 
+## Enquiries
+
+For a date that shows no free time, a client can still ask (plan section 23). An enquiry is a question, not a booking: it holds no time, writes nothing to Google Calendar and has no status page. The form, its confirmation and both emails say so.
+
+**What the client does**: on the booking page, under the calendar, "Is your date not free? Ask anyway" opens the form, with the acts and length already chosen. Required: the date (today up to the last bookable date), name, email and the consent box. Optional: act, length, preferred start time, phone and a message. After sending, the page says "Question sent" and that nothing is reserved; the client stays on the booking page.
+
+**Emails**: you get "Ново прашање за <date>: <name>" with everything they wrote and a link to admin. The client gets "Your question about <date>" / "Вашето прашање за <date>", which says it is a question, not a booking, and that you will reply directly. The site sends no replies: answer by your own email or phone.
+
+**Admin, Прашања** (the number shows how many are new), newest first:
+
+- **Означи како одговорено** once you have replied; **Затвори** when it is done. Closed enquiries are deleted automatically 12 months after they arrived (Settings, "Затворените прашања се бришат по (месеци)").
+- **Направи свирка** opens Add gig filled in from the enquiry (act, date, preferred start or 20:00, length or 2 hours, name, email, phone, language). Add the type of event and the venue and save. If the date is blocked or busy in Google Calendar you get the usual warning with **Додај сепак**. Once saved, the enquiry shows "Одговорено" and the gig's code, and the gig is on Свирки and the Gigs calendar like any manual gig.
+
+**Try it yourself** (with `npm run dev` running):
+
+1. Open http://localhost:3000/en/book (or `/mk/book`), choose an act, and under the calendar press "Is your date not free? Ask anyway".
+2. Choose a date, fill in your name, **the Resend account's address** as the email (until the domain is verified Resend delivers only there), tick the consent box and press "Send question". The page shows "Question sent" and "This is not a booking".
+3. Your inbox: two emails, "Your question about ..." (what the client gets) and "Ново прашање за ..." (what you get).
+4. http://localhost:3000/admin: the menu shows **Прашања 1**. The card says "Ново". Press **Направи свирка**, add a type of event and a venue, save: the card turns "Одговорено" with the gig's code. Then delete that test gig with **Откажи** on Свирки (or `npm run booking:delete -- <CODE>`) and press **Затвори** on the enquiry.
+
 ## Deployment
 
 To be written by the agent in milestone 13.
@@ -254,6 +278,23 @@ To be written by the agent in milestone 13.
 ## Decisions
 
 Decisions the agent made that the plan does not cover. Newest first.
+
+- 2026-11-23, milestone 10:
+  - **The enquiry form is a step of the booking page**, like the details step, not a page of its own (the plan's page list has none). "Is your date not free? Ask anyway" under the calendar is a button styled as a link; it is always there, including when availability cannot be loaded. It carries over the acts, the length and the chosen date if there is one. "Back to the calendar" keeps the wizard's choices. When the settings cannot be read at all, the page shows only the load error and no form, since the enquiry could not be stored either.
+  - **Fields**: the date may be any day from today to the last bookable day (the plan's "any future date within the booking horizon"; today counts), in the artist's timezone. Acts must be offered ones, and the length one of the booking page's lengths or "Not sure yet"; the preferred start is any HH:MM. Phone is optional (5 to 40 characters when given), the message up to 2,000 characters, name and email as for bookings. Field errors come back as 400, as for bookings; the server checks date, acts and length against the settings.
+  - **Honeypot and rate limit as for bookings**: a filled honeypot gets the same 201 and nothing is stored or sent; 5 enquiries per IP per hour, counted in memory and separately from bookings (`ENQUIRY_RATE_LIMIT`). When the database cannot be reached the answer is 503 and the form says it could not be sent.
+  - **After sending** the form is replaced by "Question sent", which says plainly that nothing is reserved and names the email address used. The client stays on the booking page: there is no status page (edge case 17).
+  - **Emails**: the client's acknowledgement (in their language) and the artist's notification (Macedonian) both say it is a question, not a booking; the client's has no link, the artist's links to `/admin/enquiries#enquiry-<id>`. Optional fields left empty show "not given". They carry idempotency keys like booking emails; a failed email is logged and does not fail the enquiry.
+  - **`lib/enquiries.ts` has no booking or calendar dependency at all**, so an enquiry cannot hold time or write to Google; the integration test checks that availability, bookings and the fake calendar are unchanged after one.
+  - **Admin, Прашања**: in the menu between Blocked dates and Reviews (the plan's order), with the number of new enquiries. One list, newest first. "Означи како одговорено" and "Затвори" are shown for every status the enquiry is not in, so a closed one can be reopened as answered; it never goes back to "new". Email and phone are mailto and tel links. `POST /api/admin/enquiries/[id]/status` takes `answered` or `closed`.
+  - **Create gig** opens the Add gig dialog of milestone 9 inside the enquiry card, filled in with the offered acts, date, preferred start (else 20:00), length (else 2 hours), name, email, phone and language. Type of event and venue are left for the artist, as the enquiry has neither. The client's message is not copied into the gig's notes, because notes go into the Google Calendar event; it stays on the enquiry. All Add gig rules apply (bookings in the way, "Add anyway" over a blocked or busy time).
+  - Saving sends `enquiryId` with `POST /api/admin/bookings`. The server refuses an unknown enquiry (400) before adding anything, and after the gig is saved sets `booking_id` and status `answered`. This second step is a separate one-row update, not part of the gig's transaction: if it fails, the gig stays, the response says `enquiryLinked: false` and the screen asks the artist to mark the enquiry answered. Once linked, the card shows the gig's code (a link to Свирки) instead of "Create gig".
+  - **Task 6 of the hourly job** deletes enquiries with status closed that were **received** more than `enquiry_retention_months` ago (there is no "closed at" time). New and answered enquiries are never deleted; a gig made from one is kept (the link only points from the enquiry to the gig). The report gives a count, as enquiries have no code. Like every other `[DEFAULT]`, the 12 months is a setting: migration `0009` (applied) adds `settings.enquiry_retention_months` (1 to 120) and replaces `update_admin_settings`, keeping the stored value when an older caller does not send it. It is separate from the booking retention, because the plan lists them as two defaults.
+  - **Privacy page**: now also covers enquiries (what is stored, why, how long, with the number from Settings).
+  - **Contrast of the older admin error messages** (the "Before launch" item): the error messages on request cards, in the Change time and Cancel dialogs, on review cards and under Settings now use the same left-border style as the milestone 9 dialogs (`alertText`). So does the request card's "changed in Google" note, and the sidebar's "нема пристап" is now normal text with a pink underline; both were the same pink on the card colour. The "Не е ажуриран / Изменет во Google" cells of the Gigs table stay pink, because they are on the page background, where the pink is 4.9:1.
+  - **`tests/e2e/admin-errors.spec.ts`** shows each of those error messages and runs axe-core with it on screen. The failures come from answering the admin API in the browser (`page.route`), so no action reaches the server; the cards need data, so it inserts a request and a gig eight months ahead, a past gig with a review and an enquiry, and deletes them at the end. Checked that it catches the old style: with the old pink text back on the review card, axe reports `color-contrast` and the test fails.
+  - **Fix to the hourly job's calendar compare (task 3, milestone 7)**: the first full end-to-end run failed once because the job compared the Gigs calendar while Add gig was writing an event. Google already had the event, but its id was not yet saved on the booking, so the job flagged it "extra" ("Изменет во Google") until its next run. This could happen on the live site too. An active booking that does not point at any event yet is now skipped (unit test added). If its write never finishes, task 2 writes the event after 10 minutes and a left-over copy is flagged then. `manual-gig-live.spec.ts` now also takes turns with the tests that run the job.
+  - End-to-end: `tests/e2e/enquiry-live.spec.ts` runs seven months ahead and makes its date full with a whole-day block in the database (never Google). It runs the hourly job twice at the end for task 6, taking turns with the other job tests. `tests/e2e/accessibility.spec.ts` also checks the enquiry form, empty and with its error messages, at both widths, without sending it.
 
 - 2026-11-23, milestone 9:
   - **Add gig** is one database function, `create_manual_gig` (migration `0008`). It takes the same lock as booking creation, Change time and the hourly job, expires lapsed holds first (edge case 1: they are free; their events are deleted and their clients told, as everywhere else), and inserts the booking as `source = 'manual'`, `accepted`, `decided_at = expires_at = now`. On an overlap it returns the clashing booking's code. Only the server key may run it (checked live: the publishable key is refused, as it is for `blocked_periods`).
@@ -420,4 +461,4 @@ Decisions the agent made that the plan does not cover. Newest first.
 
 See section 18 of the plan. The defaults are in use until these are confirmed.
 
-Also: how long declined, lapsed and cancelled requests are kept (default 12 months), whether confirmed gigs should ever be deleted, and the privacy page points above ("Privacy page: points to confirm").
+Also: how long declined, lapsed and cancelled requests are kept (default 12 months), how long closed enquiries are kept (default 12 months), whether confirmed gigs should ever be deleted, and the privacy page points above ("Privacy page: points to confirm").

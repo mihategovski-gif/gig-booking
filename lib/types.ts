@@ -22,6 +22,8 @@ export interface Settings {
   reviewLinkDays: number;
   /** Months after the gig that declined, expired and cancelled requests are kept (section 12, task 5). */
   retentionMonths: number;
+  /** Months after it was received that a closed enquiry is kept (section 12, task 6). */
+  enquiryRetentionMonths: number;
   blockingCalendarIds: string[];
   gigsCalendarId: string | null;
   socialLinks: Record<string, string>;

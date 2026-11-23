@@ -64,6 +64,7 @@ function describeReport(r: JobReport): string {
       r.retention,
       (v) => `${v.deleted.length} deleted${codes(v.deleted)} (declined, expired or cancelled, ended before ${v.cutoff.slice(0, 10)})`,
     ),
+    line("6. Delete old closed enquiries", r.enquiryRetention, (v) => `${v.deleted} deleted (closed, received before ${v.cutoff.slice(0, 10)})`),
     `  Took ${seconds} s. ${r.ok ? "Nothing failed." : "Something failed; see above."}`,
   ].join("\n");
 }

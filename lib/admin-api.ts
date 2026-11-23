@@ -127,13 +127,18 @@ export const manualGigSchema = z.object({
   locale: z.enum(["mk", "en"]),
   force: z.boolean().optional(),
   sendConfirmation: z.boolean().optional(),
+  /** "Create gig" on an enquiry (section 23). */
+  enquiryId: z.string().regex(UUID, "Unknown enquiry").nullish(),
 });
 
 export async function handleCreateManualGig(body: unknown, service: Pick<AdminBookingService, "createManualGig">): Promise<ApiResult> {
   const p = manualGigSchema.safeParse(body ?? {});
   if (!p.success) return invalid(p.error);
   const result = await service.createManualGig(p.data);
-  return result.ok ? { status: 201, body: { booking: adminBookingJson(result.booking) } } : actionResponse(result);
+  if (!result.ok) return actionResponse(result);
+  const out: Record<string, unknown> = { booking: adminBookingJson(result.booking) };
+  if (result.enquiryLinked !== undefined) out.enquiryLinked = result.enquiryLinked;
+  return { status: 201, body: out };
 }
 
 const statusQuery = z

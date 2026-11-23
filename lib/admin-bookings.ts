@@ -14,6 +14,7 @@ import { createBookingEffects, type EffectsStore } from "./booking-effects";
 import { generateBookingCode, type StoredBookingDetails } from "./bookings";
 import { CalendarError, type CalendarWriter } from "./calendar";
 import type { EmailSender } from "./email";
+import type { EnquiryStore } from "./enquiries";
 import {
   bookingAcceptedEmail,
   bookingCancelledEmail,
@@ -114,6 +115,11 @@ export interface ManualGigInput {
   force?: boolean;
   /** "Email a confirmation to the client"; needs an email. */
   sendConfirmation?: boolean;
+  /**
+   * "Create gig" on an enquiry (section 23): once the gig is saved, the
+   * enquiry gets its booking_id and is marked answered.
+   */
+  enquiryId?: string | null;
 }
 
 export interface AdminBookingStore extends EffectsStore {
@@ -138,7 +144,7 @@ export interface ConflictTime {
 }
 
 export type AdminActionResult =
-  | { ok: true; booking: AdminBooking }
+  | { ok: true; booking: AdminBooking; /** Add gig from an enquiry only: whether the enquiry was linked to the gig. */ enquiryLinked?: boolean }
   | { ok: false; status: 400; error: "invalid_request"; fieldErrors: Record<string, string[]> }
   | { ok: false; status: 404; error: "not_found" }
   | { ok: false; status: 409; error: "not_pending" | "hold_lapsed" | "gig_started" | "not_active" | "not_accepted" }
@@ -153,6 +159,8 @@ export interface AdminBookingDeps {
   calendar: CalendarWriter;
   sendEmail: EmailSender;
   appUrl: string;
+  /** Enquiries, for Add gig from an enquiry (section 23). */
+  enquiries?: Pick<EnquiryStore, "get" | "linkBooking">;
   now?: () => DateTime;
   newCode?: () => string;
   log?: (line: string) => void;
@@ -332,6 +340,10 @@ export function createAdminBookingService(deps: AdminBookingDeps) {
       if (input.sendConfirmation && !email) {
         return { ok: false, status: 400, error: "invalid_request", fieldErrors: { sendConfirmation: ["A confirmation needs an email address"] } };
       }
+      const enquiryId = input.enquiryId ?? null;
+      if (enquiryId && !(deps.enquiries && (await deps.enquiries.get(enquiryId)))) {
+        return { ok: false, status: 400, error: "invalid_request", fieldErrors: { enquiryId: ["Unknown enquiry"] } };
+      }
 
       const start = DateTime.fromISO(input.start, { zone: "utc" });
       const end = start.plus({ minutes: Math.round(input.hours * 60) });
@@ -374,7 +386,15 @@ export function createAdminBookingService(deps: AdminBookingDeps) {
       }
 
       const gig = await reload(inserted.id);
-      await Promise.all([
+      // The gig is saved whatever happens next; a link that fails is reported, not undone.
+      const linkWork = enquiryId
+        ? deps.enquiries!.linkBooking(enquiryId, gig.id).catch(() => {
+            log(`booking ${gig.code}: could not link the enquiry to the gig`);
+            return false;
+          })
+        : Promise.resolve(undefined);
+      const [enquiryLinked] = await Promise.all([
+        linkWork,
         // A gig that has already ended gets no event (section 19).
         gig.end > now() ? effects.writeEvent(gig, config, true) : Promise.resolve(true),
         input.sendConfirmation
@@ -387,7 +407,7 @@ export function createAdminBookingService(deps: AdminBookingDeps) {
           : Promise.resolve(),
         expiredWork,
       ]);
-      return { ok: true, booking: await reload(inserted.id) };
+      return { ok: true, booking: await reload(inserted.id), ...(enquiryId ? { enquiryLinked: enquiryLinked === true } : {}) };
     },
   };
 

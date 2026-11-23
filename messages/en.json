@@ -98,7 +98,8 @@
       "summary": "Please check the marked fields.",
       "tooMany": "You have sent too many requests. Please try again in an hour.",
       "generic": "Your request could not be sent. Please try again in a moment."
-    }
+    },
+    "askAnyway": "Is your date not free? Ask anyway"
   },
   "Calendar": {
     "months": {
@@ -226,6 +227,30 @@
       "body": "Review",
       "adminLink": "Open the reviews in admin",
       "adminNote": "The link opens admin, where you need to sign in. The link itself does not approve anything."
+    },
+    "enquiry": {
+      "desiredDate": "Date asked about",
+      "preferredStart": "Preferred start",
+      "message": "Message",
+      "notGiven": "not given",
+      "language": "Language",
+      "locale": {
+        "mk": "Macedonian",
+        "en": "English"
+      }
+    },
+    "enquiryReceived": {
+      "subject": "Your question about {date}",
+      "intro": "Thank you for your question. The artist has received it.",
+      "notABooking": "This is a question, not a booking: nothing is reserved and no time is held for you.",
+      "reply": "The artist will reply to you directly by email or phone. You do not need to send anything else."
+    },
+    "newEnquiry": {
+      "subject": "New enquiry about {date}: {name}",
+      "intro": "A client asked about a date that shows no free time on the site.",
+      "notABooking": "This is a question, not a booking request: nothing is reserved and no time is held. Reply to the client directly by email or phone.",
+      "adminLink": "Open the enquiries in admin",
+      "adminNote": "The link opens admin, where you need to sign in. There you can mark the enquiry answered, close it, or turn it into a gig."
     }
   },
   "CalendarEvent": {
@@ -306,13 +331,15 @@
       "booking": "the acts, date, start time and length you chose, and the language you used on the site;",
       "record": "the request code, when you sent the request, its status, and any message the artist writes back to you.",
       "review": "if you leave a review after your gig: your rating, your text and the name you choose to show with it.",
-      "nothingElse": "We do not ask for anything else, and you do not need an account."
+      "nothingElse": "We do not ask for anything else, and you do not need an account.",
+      "enquiry": "if you ask about a date that shows no free time: the date, act, length and start time you ask about, your name, email address, phone number if you give it, and your message."
     },
     "why": {
       "heading": "Why we store it",
       "body": "We use these details only to handle your request: to hold the time for you, to answer you, to confirm, move or cancel the gig, and to contact you about it. We use them because you asked for a booking and agreed to this when you sent the form.",
       "reviews": "About a day after a confirmed gig we email you a private link to leave a review. Leaving one is up to you. A review is published on this site only after the artist has read it, with the name you chose, the type of event, the act and the month of the gig; never your email, phone number or venue address. The artist may add a public reply, or take a review off the site, but cannot change what you wrote.",
-      "never": "We do not use your details for advertising, we do not send newsletters, and we do not sell your details or give them to anyone for their own use."
+      "never": "We do not use your details for advertising, we do not send newsletters, and we do not sell your details or give them to anyone for their own use.",
+      "enquiries": "If you ask about a date with no free time, we use your details only to answer your question. Asking does not reserve anything."
     },
     "others": {
       "heading": "Who else handles your details",
@@ -330,7 +357,8 @@
       "accepted": "Confirmed gigs are kept, with their calendar entry, as a record of the artist’s work. If you want yours deleted, ask us.",
       "reviews": "A review is kept as long as its gig is kept. If you want yours taken off the site or deleted, ask us.",
       "emails": "Emails about your request stay in your mailbox and the artist’s. The email service keeps a copy for a short time, as its own rules set.",
-      "ip": "To stop the form being misused, the site counts the requests sent from each IP address for one hour. This count is kept only in the server’s memory and is never saved."
+      "ip": "To stop the form being misused, the site counts the requests sent from each IP address for one hour. This count is kept only in the server’s memory and is never saved.",
+      "enquiries": "Questions about a date are deleted automatically {months, plural, one {# month} other {# months}} after you sent them, once the artist has closed them. If a question led to a gig, the gig is kept as described above."
     },
     "cookies": {
       "heading": "Cookies",
@@ -406,6 +434,46 @@
       "summary": "Please check the marked fields.",
       "tooMany": "Too many attempts. Please try again in an hour.",
       "generic": "Your review could not be sent. Please try again in a moment."
+    }
+  },
+  "Enquiry": {
+    "label": "Question",
+    "heading": "Ask about a date",
+    "intro": "If the date you want shows no free time, you can still ask. The artist will reply to you directly by email or phone.",
+    "notABooking": "This is a question, not a booking. Nothing is reserved and no time is held for you.",
+    "desiredDate": "Date you are asking about",
+    "desiredDateHint": "Any date from today up to {date}.",
+    "acts": "Act (optional)",
+    "hours": "Length (optional)",
+    "hoursNotSure": "Not sure yet",
+    "preferredStart": "Preferred start time (optional)",
+    "clientName": "Full name",
+    "email": "Email",
+    "phone": "Phone (optional)",
+    "message": "Message (optional)",
+    "messageHint": "For example: the type of event, the venue, or whether another time would also suit you.",
+    "consent": "I agree that my details are stored to answer this question. <link>About privacy</link>",
+    "honeypot": "Website (leave empty)",
+    "submit": "Send question",
+    "sending": "Sending…",
+    "back": "Back to the calendar",
+    "sentHeading": "Question sent",
+    "sent": "Thank you. The artist has your question about {date} and will reply to you directly by email or phone.",
+    "sentNotABooking": "This is not a booking: nothing is reserved, and the date stays open to others until the artist agrees a gig with you.",
+    "sentEmail": "A copy of your question has been sent to <strong>{email}</strong>.",
+    "errors": {
+      "desiredDate": "Choose a date from today up to the last bookable date.",
+      "acts": "Choose from the acts offered.",
+      "hours": "Choose a length from the list.",
+      "preferredStart": "Enter a time as HH:MM, or leave it empty.",
+      "clientName": "Enter your name (up to 120 characters).",
+      "email": "Enter a valid email address.",
+      "phone": "Enter a phone number (5 to 40 characters), or leave it empty.",
+      "message": "The message can be at most 2,000 characters.",
+      "consent": "Please tick the consent box to continue.",
+      "summary": "Please check the marked fields.",
+      "tooMany": "You have sent too many messages. Please try again in an hour.",
+      "generic": "Your question could not be sent. Please try again in a moment."
     }
   }
 }

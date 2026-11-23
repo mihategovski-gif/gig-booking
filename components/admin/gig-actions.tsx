@@ -9,7 +9,7 @@ import { useId, useRef, useState } from "react";
 import type { BookingView } from "@/lib/admin-view";
 import { parseIsoDate, parseTimeOfDay, wallClockToUtc } from "@/lib/time";
 import { formatConflict } from "./request-card";
-import { btnDanger, btnPrimary, btnSecondary, input, label, sendJson } from "./ui";
+import { alertText, btnDanger, btnPrimary, btnSecondary, input, label, sendJson } from "./ui";
 
 type Conflict = { start: string; end: string };
 
@@ -81,7 +81,7 @@ export function GigActions({ view, zone }: { view: BookingView; zone: string }) 
   }
 
   const errorBlock = error && (
-    <div role="alert" className="mt-4 text-accent-2">
+    <div role="alert" className={`mt-4 ${alertText}`} data-testid="gig-action-error">
       <p>{error}</p>
       {conflicts.length > 0 && (
         <ul className="mt-2 list-disc pl-5 text-text-secondary">

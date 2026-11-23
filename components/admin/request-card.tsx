@@ -7,7 +7,7 @@ import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useEffect, useId, useRef, useState } from "react";
 import type { BookingView } from "@/lib/admin-view";
-import { btnPrimary, btnSecondary, card, input, label, sendJson } from "./ui";
+import { alertText, btnPrimary, btnSecondary, card, input, label, sendJson } from "./ui";
 
 type Conflict = { start: string; end: string };
 
@@ -111,7 +111,7 @@ export function RequestCard({ view, zone }: { view: BookingView; zone: string })
         <StatusPill view={view} />
       </div>
       {view.calendarMismatch && (
-        <p className="mt-3 text-sm font-semibold text-accent-2" data-testid="mismatch-note">
+        <p className={`mt-3 text-sm font-semibold ${alertText}`} data-testid="mismatch-note">
           {t("requests.mismatch")}
         </p>
       )}
@@ -146,7 +146,7 @@ export function RequestCard({ view, zone }: { view: BookingView; zone: string })
           />
           <p className="mt-1 text-sm text-muted">{t("requests.messageHint")}</p>
           {error && (
-            <p role="alert" className="mt-3 text-accent-2">
+            <p role="alert" className={`mt-3 ${alertText}`}>
               {error}
             </p>
           )}

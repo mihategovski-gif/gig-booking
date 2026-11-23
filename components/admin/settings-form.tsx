@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useState, type ReactNode } from "react";
 import type { SettingsForm as Form } from "@/lib/admin-settings";
-import { btnPrimary, btnSecondary, card, input, label, sectionLabel, sendJson } from "./ui";
+import { alertText, btnPrimary, btnSecondary, card, input, label, sectionLabel, sendJson } from "./ui";
 
 const CALENDAR_ID = /^[^\s@,]+@[^\s@,]+\.[^\s@,]+$/;
 
@@ -164,6 +164,9 @@ export function SettingsForm({ initial, weekdays }: { initial: Form; weekdays: s
           <Field text={t("retention")} hint={t("retentionHint")}>
             <input type="number" min={1} max={120} step={1} required value={s.retentionMonths} onChange={(e) => set({ retentionMonths: num(e.target.value) })} className={input} />
           </Field>
+          <Field text={t("enquiryRetention")} hint={t("enquiryRetentionHint")}>
+            <input type="number" min={1} max={120} step={1} required value={s.enquiryRetentionMonths} onChange={(e) => set({ enquiryRetentionMonths: num(e.target.value) })} className={input} />
+          </Field>
         </div>
       </Section>
 
@@ -261,7 +264,7 @@ export function SettingsForm({ initial, weekdays }: { initial: Form; weekdays: s
         <div aria-live="polite" className="flex-1">
           {saved && <p className="text-text-secondary">{t("saved")}</p>}
           {problems.length > 0 && (
-            <div role="alert" className="text-accent-2">
+            <div role="alert" className={alertText} data-testid="settings-problems">
               <p>{t("notSaved")}</p>
               <ul className="list-disc pl-5">
                 {problems.map((p) => (

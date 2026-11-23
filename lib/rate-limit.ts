@@ -9,6 +9,9 @@ export const BOOKING_RATE_LIMIT = { limit: 5, windowMs: 60 * 60 * 1000 } as cons
 /** POST /api/review/[token]: "rate limited like bookings" (plan section 8.1), counted separately. */
 export const REVIEW_RATE_LIMIT = { limit: 5, windowMs: 60 * 60 * 1000 } as const;
 
+/** POST /api/enquiries: "same rate limit as bookings" (plan sections 8.1 and 14), counted separately. */
+export const ENQUIRY_RATE_LIMIT = { limit: 5, windowMs: 60 * 60 * 1000 } as const;
+
 export interface RateLimiter {
   /** Counts one request for `key`. Returns false when the limit is already reached (the request is not counted). */
   hit(key: string): boolean;
