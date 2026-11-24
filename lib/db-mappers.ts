@@ -6,9 +6,10 @@ import type { AdminBooking, CalendarMismatch, ChangeTimeDbResult, ManualGigDbRes
 import type { Block, OverlappingBooking } from "./blocks";
 import type { CalendarStatus } from "./calendar-health";
 import type { Enquiry, EnquiryStatus } from "./enquiries";
+import type { GalleryItem, GalleryPatch, NewGalleryRow } from "./gallery";
 import type { InsertResult, NewBookingRow, StoredBookingDetails } from "./bookings";
 import type { AdminReview, PublicReview, ReviewLinkBooking, ReviewStats, SubmitResult } from "./reviews";
-import type { Act, BookableHours, Settings } from "./types";
+import { VIDEO_HOSTS, type Act, type BookableHours, type Settings, type VideoHost } from "./types";
 
 type Row = Record<string, unknown>;
 
@@ -31,6 +32,10 @@ export function mapSettingsRow(row: Row): Settings {
     reviewLinkDays: num(row.review_link_days),
     retentionMonths: row.retention_months == null ? 12 : num(row.retention_months),
     enquiryRetentionMonths: row.enquiry_retention_months == null ? 12 : num(row.enquiry_retention_months),
+    galleryMaxUploadMb: row.gallery_max_upload_mb == null ? 8 : num(row.gallery_max_upload_mb),
+    videoHosts: Array.isArray(row.video_hosts)
+      ? row.video_hosts.map(String).filter((h): h is VideoHost => (VIDEO_HOSTS as readonly string[]).includes(h))
+      : [...VIDEO_HOSTS],
     blockingCalendarIds: Array.isArray(row.blocking_calendar_ids) ? row.blocking_calendar_ids.map(String) : [],
     gigsCalendarId: row.gigs_calendar_id == null ? null : String(row.gigs_calendar_id),
     socialLinks: (row.social_links as Record<string, string> | null) ?? {},
@@ -417,4 +422,51 @@ export function mapEnquiryRow(row: Row): Enquiry {
     bookingCode: code == null ? null : String(code),
     createdAt: tsOf(row.created_at).toUTC(),
   };
+}
+
+// ---------------------------------------------------------------------------
+// Gallery (plan section 21)
+// ---------------------------------------------------------------------------
+
+const intOrNull = (v: unknown): number | null => (v == null ? null : num(v));
+
+export function mapGalleryRow(row: Row): GalleryItem {
+  return {
+    id: String(row.id),
+    kind: row.kind === "video" ? "video" : "image",
+    imagePath: row.image_path == null ? null : String(row.image_path),
+    videoUrl: row.video_url == null ? null : String(row.video_url),
+    imageWidth: intOrNull(row.image_width),
+    imageHeight: intOrNull(row.image_height),
+    captionMk: String(row.caption_mk ?? ""),
+    captionEn: String(row.caption_en ?? ""),
+    eventType: row.event_type == null ? null : String(row.event_type),
+    actId: row.act_id == null ? null : String(row.act_id),
+    sortOrder: num(row.sort_order),
+    isPublished: Boolean(row.is_published),
+    createdAt: tsOf(row.created_at).toUTC(),
+  };
+}
+
+/** gallery_items columns for an insert or update (only the keys given). */
+export function galleryColumns(row: NewGalleryRow | GalleryPatch): Record<string, unknown> {
+  const map: Record<string, string> = {
+    kind: "kind",
+    imagePath: "image_path",
+    videoUrl: "video_url",
+    imageWidth: "image_width",
+    imageHeight: "image_height",
+    captionMk: "caption_mk",
+    captionEn: "caption_en",
+    eventType: "event_type",
+    actId: "act_id",
+    sortOrder: "sort_order",
+    isPublished: "is_published",
+  };
+  const out: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(row)) {
+    if (value === undefined || !(key in map)) continue;
+    out[map[key]] = typeof value === "string" && (key === "captionMk" || key === "captionEn") ? value.trim() : value;
+  }
+  return out;
 }

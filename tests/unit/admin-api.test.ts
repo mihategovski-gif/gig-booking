@@ -65,6 +65,8 @@ function settings(): AdminSettings {
       reviewLinkDays: 60,
       retentionMonths: 12,
       enquiryRetentionMonths: 12,
+      galleryMaxUploadMb: 8,
+      videoHosts: ["youtube", "vimeo"],
       blockingCalendarIds: ["artist@gmail.com"],
       gigsCalendarId: "gigs@group.calendar.google.com",
       socialLinks: { Instagram: "https://instagram.com/a" },

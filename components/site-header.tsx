@@ -1,6 +1,6 @@
 // Top bar shared by the public pages (plan section 9.1): a skip link, the
-// artist name, links to the acts and the reviews, the MK/EN switch and "Check
-// availability". The Gallery link is added with its page (milestone 11).
+// artist name, links to the acts, the gallery and the reviews, the MK/EN
+// switch and "Check availability".
 import { getTranslations } from "next-intl/server";
 import { Link } from "@/i18n/navigation";
 import type { Locale } from "@/i18n/routing";
@@ -25,6 +25,13 @@ export async function SiteHeader({ locale, path }: { locale: Locale; path: strin
         <nav aria-label={h("nav")} className="flex flex-wrap items-center gap-x-1 gap-y-2">
           <Link href={{ pathname: "/", hash: "acts" }} className="inline-flex min-h-11 items-center rounded-button px-3 text-text-secondary hover:text-text">
             {h("acts")}
+          </Link>
+          <Link
+            href="/gallery"
+            aria-current={path === "/gallery" ? "page" : undefined}
+            className="inline-flex min-h-11 items-center rounded-button px-3 text-text-secondary hover:text-text aria-[current=page]:text-text"
+          >
+            {h("gallery")}
           </Link>
           <Link
             href="/reviews"

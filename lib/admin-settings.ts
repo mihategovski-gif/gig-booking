@@ -3,7 +3,7 @@
 
 import { IANAZone } from "luxon";
 import { z } from "zod";
-import type { Act, BookableHours, Settings } from "./types";
+import { VIDEO_HOSTS, type Act, type BookableHours, type Settings } from "./types";
 
 export interface AdminSettings {
   settings: Settings;
@@ -13,7 +13,7 @@ export interface AdminSettings {
 
 export interface SettingsStore {
   load(): Promise<AdminSettings>;
-  /** update_admin_settings (migrations 0005, 0006 and 0009): one transaction. */
+  /** update_admin_settings (migrations 0005, 0006, 0009 and 0010): one transaction. */
   save(input: AdminSettingsInput): Promise<void>;
 }
 
@@ -56,6 +56,11 @@ export const adminSettingsSchema = z
       reviewLinkDays: int(1, 365),
       retentionMonths: int(1, 120),
       enquiryRetentionMonths: int(1, 120),
+      galleryMaxUploadMb: int(1, 20),
+      videoHosts: z
+        .array(z.enum(VIDEO_HOSTS))
+        .max(VIDEO_HOSTS.length)
+        .refine((hosts) => new Set(hosts).size === hosts.length, "A video site is listed twice"),
       blockingCalendarIds: z
         .array(z.string().trim().regex(CALENDAR_ID, "Not a calendar ID (it looks like an email address)"))
         .max(10)
@@ -140,6 +145,8 @@ export function toSettingsForm(s: AdminSettings) {
       reviewLinkDays: s.settings.reviewLinkDays,
       retentionMonths: s.settings.retentionMonths,
       enquiryRetentionMonths: s.settings.enquiryRetentionMonths,
+      galleryMaxUploadMb: s.settings.galleryMaxUploadMb,
+      videoHosts: [...s.settings.videoHosts],
       blockingCalendarIds: s.settings.blockingCalendarIds,
       gigsCalendarId: s.settings.gigsCalendarId ?? "",
       socialLinks: Object.entries(s.settings.socialLinks).map(([platform, url]) => ({ platform, url: String(url) })),
@@ -182,6 +189,8 @@ export function updateSettingsArgs(input: AdminSettingsInput) {
       review_link_days: s.reviewLinkDays,
       retention_months: s.retentionMonths,
       enquiry_retention_months: s.enquiryRetentionMonths,
+      gallery_max_upload_mb: s.galleryMaxUploadMb,
+      video_hosts: s.videoHosts,
       blocking_calendar_ids: s.blockingCalendarIds,
       gigs_calendar_id: s.gigsCalendarId ?? "",
       social_links: socialLinksRecord(s.socialLinks),

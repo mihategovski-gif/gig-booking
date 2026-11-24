@@ -24,6 +24,8 @@ const config: AvailabilityConfig = {
     reviewLinkDays: 60,
     retentionMonths: 12,
     enquiryRetentionMonths: 12,
+    galleryMaxUploadMb: 8,
+    videoHosts: ["youtube", "vimeo"],
     blockingCalendarIds: ["private@example.com"],
     gigsCalendarId: "gigs@group.calendar.google.com",
     socialLinks: {},

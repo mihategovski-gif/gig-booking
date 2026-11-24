@@ -5,7 +5,7 @@ import { usePathname } from "next/navigation";
 import { useTranslations } from "next-intl";
 import type { ReactNode } from "react";
 
-type Href = "/admin" | "/admin/gigs" | "/admin/blocks" | "/admin/enquiries" | "/admin/reviews" | "/admin/settings";
+type Href = "/admin" | "/admin/gigs" | "/admin/blocks" | "/admin/enquiries" | "/admin/gallery" | "/admin/reviews" | "/admin/settings";
 
 export function AdminNav({
   pendingCount,
@@ -23,6 +23,7 @@ export function AdminNav({
     { href: "/admin/gigs", label: t("gigs") },
     { href: "/admin/blocks", label: t("blocks") },
     { href: "/admin/enquiries", label: t("enquiries"), extra: enquiryCount },
+    { href: "/admin/gallery", label: t("gallery") },
     { href: "/admin/reviews", label: t("reviews"), extra: reviewCount },
     { href: "/admin/settings", label: t("settings") },
   ];

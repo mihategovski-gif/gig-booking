@@ -94,7 +94,7 @@ To send to everyone: Resend > Domains > Add domain, add the DNS records it shows
 
 **Emails in tests.** Unit and integration tests use a fake mailbox. `npm run test:e2e` starts its own dev server with `EMAIL_OUTBOX_FILE` set, which makes the site append each email (recipient, subject, text, HTML) to `.playwright/email-outbox.jsonl` instead of sending it; the tests read that file and check the content. A production build ignores `EMAIL_OUTBOX_FILE`, so it can never swallow real emails. Only `npm run test:e2e:real-email` sends real emails (three, to `ADMIN_EMAIL`), and only when you run it.
 
-Seven end-to-end tests use the real database and Gigs calendar with made-up `example.com` clients: two browsers asking for the same time three months ahead at the same moment (milestone 5), the artist accepting, declining, moving and cancelling requests four months ahead (milestone 6), the hourly job five months ahead (milestone 7), reviews of past test gigs (milestone 8), a manual gig and a blocked date six months ahead (milestone 9), an enquiry turned into a gig seven months ahead, and the admin error messages with test rows eight months ahead (milestone 10). Each deletes its bookings, reviews, blocks, enquiries and calendar events at the end, also when a check fails. None of them ever writes to a blocking calendar.
+Eight end-to-end tests use the real database and Gigs calendar with made-up `example.com` clients (the gallery test uses the real Storage bucket instead): two browsers asking for the same time three months ahead at the same moment (milestone 5), the artist accepting, declining, moving and cancelling requests four months ahead (milestone 6), the hourly job five months ahead (milestone 7), reviews of past test gigs (milestone 8), a manual gig and a blocked date six months ahead (milestone 9), an enquiry turned into a gig seven months ahead, and the admin error messages with test rows eight months ahead (milestone 10), and generated test photos and a test video link in the gallery (milestone 11). Each deletes its bookings, reviews, blocks, enquiries, gallery items, stored files and calendar events at the end, also when a check fails. None of them ever writes to a blocking calendar.
 
 ## Admin
 
@@ -165,7 +165,8 @@ and put the same value in `.env.local` and, in milestone 13, in Netlify's enviro
 
 ## Public pages
 
-- `/mk`, `/en`: home page. Act cards show each act's description from admin Settings > Настапи; empty descriptions show a placeholder. Below them, the three newest approved reviews (the section is left out while there are none). Gallery items join the home page in milestone 11, and the top bar gets a Gallery link then.
+- `/mk`, `/en`: home page. Act cards show each act's description from admin Settings > Настапи; empty descriptions show a placeholder. Below them, the first six published gallery items and the three newest approved reviews (each section is left out while it has nothing to show).
+- `/mk/gallery`, `/en/gallery`: the gallery (see "Gallery").
 - `/mk/reviews`, `/en/reviews`: approved reviews, their average and count, and the social links.
 - `/mk/review/<link>`: the review form, opened only from the review-request email. Not indexed by search engines.
 - `/mk/booking/<CODE>`: the client's status page, linked from every email. Shows the status, the request, the artist's message and the email address used. Not indexed by search engines.
@@ -209,6 +210,7 @@ The page is written in plain words from what the site actually does. It is not l
 10. The date at the top ("Last updated: 23 November 2026") should change whenever the text does.
 11. **Reviews** (added in milestone 8): the page says a review is published only after the artist reads it, with the chosen name, event type, act and month; that the artist may reply or take it down but not change it; and that a review is kept as long as its gig. Check that this is how you want to treat reviews, and whether publishing them needs anything more than the client sending the form (the form states plainly what is shown).
 12. **Enquiries** (added in milestone 10): the page says what an enquiry stores, that it is used only to answer the question and reserves nothing, and that closed enquiries are deleted 12 months after they were sent (Settings). New and answered ones are kept until the artist closes them. Check this is how you want to treat them.
+13. **Photos and videos** (added in milestone 11): the page says the gallery may show guests, that hidden details such as the location are removed before a photo is stored, that anyone in a photo or video can ask for it to be taken down at `[CONTACT EMAIL]`, and that YouTube or Vimeo are contacted (and may set cookies) only when a visitor presses play. The cookie section and the Supabase line now mention this. Check that this is how you want to treat photos of guests.
 
 ## Reviews
 
@@ -271,6 +273,41 @@ For a date that shows no free time, a client can still ask (plan section 23). An
 3. Your inbox: two emails, "Your question about ..." (what the client gets) and "Ново прашање за ..." (what you get).
 4. http://localhost:3000/admin: the menu shows **Прашања 1**. The card says "Ново". Press **Направи свирка**, add a type of event and a venue, save: the card turns "Одговорено" with the gig's code. Then delete that test gig with **Откажи** on Свирки (or `npm run booking:delete -- <CODE>`) and press **Затвори** on the enquiry.
 
+## Gallery
+
+Photos and videos from past gigs (plan section 21). Admin, **Галерија**.
+
+**Upload a photo** ("Прикачи фотографија"): choose a JPEG, PNG or WebP file of at most 8 MB (Settings > Галерија), write the description in Macedonian and English, optionally choose the act, the type of event and the order, tick "Објави на сајтот" and press **Прикачи**. Before the photo is stored, the site:
+
+- checks from the file's content (not its name) that it really is a JPEG, PNG or WebP; anything else is refused ("Ова не е JPEG, PNG или WebP фотографија."), as is a file over the limit;
+- turns it upright if the camera stored it sideways, and shrinks it so its longer side is at most 2000 pixels;
+- removes every hidden detail: GPS location, camera, date, copyright and colour profile (EXIF, XMP, IPTC, ICC, PNG text);
+- stores it in the public Supabase Storage bucket `gallery` under a random name (your file name is never used).
+
+The description is also what screen readers read out for the photo, so **a photo can only be published with a description in both languages**: "Објави на сајтот" stays greyed out until both are filled in, the server refuses it, and the database refuses it too. You can upload a photo unpublished and add the second description later with **Измени**.
+
+**Add a video** ("Додај видео"): paste a YouTube or Vimeo link (it must start with `https://`; Settings > Галерија chooses which of the two sites are allowed). Any common form works (`youtube.com/watch?v=...`, `youtu.be/...`, Shorts, `vimeo.com/123456`, unlisted Vimeo links with their code). The description is optional for videos. You can add a "насловна слика" (poster) that shows before the video is played; without one, a dark area with a play button shows. Visitors' browsers contact YouTube or Vimeo only when they press **Play**, and then through `youtube-nocookie.com` or Vimeo with "do not track".
+
+**For each item**: **Измени** (descriptions, act, type of event, order, poster for videos), **Објави** / **Тргни од сајтот**, **Избриши** (the item and its stored photo or poster). Order: a smaller number comes first; with the same number, the newest is first.
+
+Publish only photos and videos you have the right to use, and ask guests who can be recognised before posting them (the page says so too).
+
+**Where it shows**
+
+- `/mk/gallery`, `/en/gallery`: every published item in a grid, with filter buttons for the act and the type of event (only the ones that occur). Clicking a photo or video opens it large; the arrow keys move between items, Escape closes, and Tab stays inside while it is open.
+- The home page: the first six published items, with a link to the whole gallery. The top bar has a Gallery link.
+- The act pages (`/mk/dj`, `/mk/piano`) come in milestone 12 and will show the items marked with that act.
+
+**Try it yourself** (with `npm run dev` running):
+
+1. Sign in at http://localhost:3000/admin and open **Галерија**.
+2. Upload a photo from your phone: both descriptions, act "Диџеј", type "Свадба", tick "Објави на сајтот", **Прикачи**. It appears under "Во галеријата" as "Објавено". Open its picture in a new tab and save it: in the file's properties there is no camera, date or location any more.
+3. Upload a second photo with only the Macedonian description: "Објави на сајтот" cannot be ticked. After uploading, its card says it cannot be published; add the English description with **Измени** and tick it there.
+4. Add a video: paste a YouTube link, give it a description, act "Пијано", tick "Објави на сајтот", **Додај видео**.
+5. Open http://localhost:3000/en/gallery: three items. Press "DJ": only the first photo; press "All" again. Click the first photo: it opens large; press → and ←, then Escape. Open the video and press **Play video**: it plays from YouTube.
+6. Open http://localhost:3000/en: the items show under "From past gigs".
+7. Back in admin, press **Избриши** on each test item. In Supabase, Storage > `gallery` is empty again.
+
 ## Deployment
 
 To be written by the agent in milestone 13.
@@ -278,6 +315,24 @@ To be written by the agent in milestone 13.
 ## Decisions
 
 Decisions the agent made that the plan does not cover. Newest first.
+
+- 2026-11-24, milestone 11:
+  - **The upload limit and the video sites are settings** (plan section 21 marks both `[DEFAULT]`): migration `0010` (applied) adds `settings.gallery_max_upload_mb` (default 8, 1 to 20) and `settings.video_hosts` (default YouTube and Vimeo), editable in admin Settings > Галерија. Only YouTube and Vimeo can be chosen, because the site must know each site's private embed address; the database check names them. `update_admin_settings` was replaced to save them and keeps the stored values when the previous code version calls it during a deploy.
+  - **Event types for the filters** are a fixed list in code (`GALLERY_EVENT_TYPES` in `lib/gallery.ts`: wedding, birthday, corporate event, private party, restaurant or bar, club, festival, other), stored as these keys, with the names in both languages in the message files (`Gallery.eventTypes`). The plan leaves the list to the artist (section 18); it needs a code change to edit, as the names must exist in both languages.
+  - **Photos keep their format** (JPEG stays JPEG at quality 85, PNG stays PNG, WebP stays WebP), so transparency is kept. They are turned upright from the EXIF orientation, colours converted to sRGB, resized to at most 2000 px (never enlarged), and written with **no metadata at all**: sharp drops EXIF, XMP, IPTC, ICC and PNG text unless asked to keep them, and the code never asks. Only the first frame of an animated image is kept. Photos over 100 megapixels are refused (a guard against "decompression bombs"; a 50 MP photo is 8160 x 6120).
+  - The type is checked twice from the content: the file must start with a JPEG, PNG or WebP signature, and sharp must read it as that same format. Wrong type: 415 `unsupported_type`; over the limit: 413 `file_too_large` (a body clearly over the limit is refused from its Content-Length before it is read); broken image: 400 `unreadable_image`. Stored names are 32 random hex characters plus the extension, with a one-year cache header (names never change).
+  - **A published photo needs both captions**: checked in the form, by the server (400 `captions_required`) and by a database check (migration `0010`). Videos may be published without a caption (the plan's rule is for photos); their play button is then named "Video 3". Captions are trimmed, at most 200 characters.
+  - **Edge case 18**: upload stores the file, then inserts the row; if the insert fails, the file is deleted and the error is reported. Delete removes the row first, then the file; if the file cannot be deleted, the item is still gone and the screen says the file stayed in storage (it is never shown, and the log names it). A new poster is stored, the row updated, then the old poster deleted.
+  - **Videos**: a link is accepted in its usual forms and stored as `https://www.youtube.com/watch?v=<id>` or `https://vimeo.com/<id>[/<hash>]`. The embed is `youtube-nocookie.com/embed/<id>` or `player.vimeo.com/video/<id>?dnt=1`, created in the browser only after **Play** (no YouTube thumbnail is fetched either, as that would contact Google). The admin may upload an optional poster image for a video (the `image_path` the schema allows), processed like a photo. A video's link cannot be edited; delete and add it again.
+  - **Order** is the `sort_order` number (lower first, then newest first), typed in the item's form, rather than drag and drop.
+  - **New items are unpublished unless "Објави на сајтот" is ticked** (the schema's default is published, but the form always sends a value).
+  - **Gallery page**: filters are toggle buttons in the browser (`aria-pressed`), not links, and the number of items shown is announced. The lightbox is a modal `<dialog>` with its own Tab focus trap, Escape and the arrow keys (wrapping round), and returns focus to the item that opened it. After **Play**, focus goes to the video area, not into the player: a YouTube or Vimeo frame keeps Escape and the arrow keys to itself, so the lightbox could otherwise not be closed from the keyboard (found by the end-to-end test); the player is the next Tab stop. Thumbnails are a 4:3 crop, with `next/image` sizes and lazy loading (the first row of the gallery page loads at once). The full photo shows in the lightbox.
+  - **Home page**: the first six published items in gallery order, using the same grid and lightbox, between the act cards and the reviews. Act pages are milestone 12; `publicGallery(locale, { actId })` in `lib/gallery-data.ts` is ready for them.
+  - **Images through `next/image`**: `next.config.ts` allows the project's `gallery` bucket as the only remote image source.
+  - **Request size**: because `proxy.ts` runs on `/api/admin/*`, Next.js keeps a copy of each request body there and silently cuts it off at 10 MB. `experimental.proxyClientMaxBodySize` is raised to 21 MB so uploads up to the 20 MB maximum arrive whole. See also "Before launch" in PROGRESS: Netlify accepts request bodies of only about 6 MB.
+  - Added `sharp` as a direct dependency (it was already installed by Next.js, same version), so a deploy does not depend on Next.js bringing it in.
+  - **Privacy page**: a "Photos and videos" section; the cookie section says YouTube or Vimeo may set cookies after Play; the Supabase line mentions the gallery photos.
+  - End-to-end: `tests/e2e/gallery-live.spec.ts` runs once (desktop) on the real database and bucket with generated test images (`tests/helpers/gallery-images.ts`: a JPEG with GPS in EXIF and XMP, a PNG with a text chunk, a 9 MB noise PNG, a GIF, a text file named `.jpg`) and a public YouTube test video; YouTube requests are blocked in the test browser. It records the bucket's file list first, deletes its items in admin, and in a `finally` block removes any test row and any file it stored, then checks the bucket and table are as before. Test items have order -9999, so they come first on the home page while the test runs.
 
 - 2026-11-23, milestone 10:
   - **The enquiry form is a step of the booking page**, like the details step, not a page of its own (the plan's page list has none). "Is your date not free? Ask anyway" under the calendar is a button styled as a link; it is always there, including when availability cannot be loaded. It carries over the acts, the length and the chosen date if there is one. "Back to the calendar" keeps the wizard's choices. When the settings cannot be read at all, the page shows only the load error and no form, since the enquiry could not be stored either.
@@ -461,4 +516,4 @@ Decisions the agent made that the plan does not cover. Newest first.
 
 See section 18 of the plan. The defaults are in use until these are confirmed.
 
-Also: how long declined, lapsed and cancelled requests are kept (default 12 months), how long closed enquiries are kept (default 12 months), whether confirmed gigs should ever be deleted, and the privacy page points above ("Privacy page: points to confirm").
+Also: the list of event types used as gallery filters (wedding, birthday, corporate event, private party, restaurant or bar, club, festival, other), how long declined, lapsed and cancelled requests are kept (default 12 months), how long closed enquiries are kept (default 12 months), whether confirmed gigs should ever be deleted, and the privacy page points above ("Privacy page: points to confirm").

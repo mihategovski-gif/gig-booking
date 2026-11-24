@@ -1,14 +1,15 @@
 // Home page (plan section 9.1): top bar, hero with "Check availability" and
 // "Hear the acts", a media area for the hero video, the two act cards, the
-// newest approved reviews, footer. Gallery items join this page in milestone
-// 11. Act cards link to the booking page with the act chosen until the act
-// pages exist (milestone 12).
+// first six published gallery items, the newest approved reviews, footer. Act
+// cards link to the booking page with the act chosen until the act pages
+// exist (milestone 12).
 import { DateTime } from "luxon";
 import { hasLocale } from "next-intl";
 import { getTranslations, setRequestLocale } from "next-intl/server";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
 import { Suspense } from "react";
+import { GalleryView } from "@/components/site/gallery-view";
 import { ActIcon } from "@/components/site/icons";
 import { ReviewCard } from "@/components/site/review-card";
 import { Stars } from "@/components/site/stars";
@@ -16,11 +17,14 @@ import { SiteFooter } from "@/components/site-footer";
 import { SiteHeader } from "@/components/site-header";
 import { Link } from "@/i18n/navigation";
 import { routing, type Locale } from "@/i18n/routing";
+import { publicGallery } from "@/lib/gallery-data";
 import { loadPublishedReviews } from "@/lib/reviews-data";
 import { loadSiteConfig } from "@/lib/site-data";
 
 /** Approved reviews shown on the home page, newest first (plan section 11, step 5). */
 const HOME_REVIEWS = 3;
+/** Published gallery items shown on the home page, in gallery order (plan section 21). */
+const HOME_GALLERY = 6;
 
 const sectionLabel = "text-xs font-semibold uppercase tracking-[0.2em] text-accent";
 
@@ -67,6 +71,32 @@ async function ActCards({ locale }: { locale: Locale }) {
         );
       })}
     </ul>
+  );
+}
+
+/** The first published gallery items. Nothing at all while there are none (or they cannot be read). */
+async function GalleryExcerpt({ locale }: { locale: Locale }) {
+  await connection();
+  let data;
+  try {
+    data = await publicGallery(locale, { limit: HOME_GALLERY });
+  } catch (error) {
+    console.error(`home page: gallery unavailable (${error instanceof Error ? error.message : "unknown error"})`);
+    return null;
+  }
+  if (data.items.length === 0) return null;
+  const t = await getTranslations({ locale, namespace: "Home" });
+  return (
+    <section id="gallery" className="scroll-mt-6 py-12" aria-labelledby="gallery-heading" data-testid="home-gallery">
+      <p className={sectionLabel}>{t("galleryLabel")}</p>
+      <h2 id="gallery-heading" className="mt-3 font-display text-3xl sm:text-4xl">
+        {t("galleryHeading")}
+      </h2>
+      <GalleryView items={data.items} actNames={data.actNames} />
+      <Link href="/gallery" className="mt-8 inline-flex min-h-12 items-center rounded-button border border-accent px-5 font-semibold text-text hover:bg-accent hover:text-bg">
+        {t("allGallery")}
+      </Link>
+    </section>
   );
 }
 
@@ -163,6 +193,10 @@ export default async function HomePage({ params }: PageProps<"/[locale]">) {
             <ActCards locale={locale} />
           </Suspense>
         </section>
+
+        <Suspense fallback={null}>
+          <GalleryExcerpt locale={locale} />
+        </Suspense>
 
         <Suspense fallback={null}>
           <LatestReviews locale={locale} />

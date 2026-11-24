@@ -28,6 +28,8 @@ function config(overrides: Partial<AvailabilityConfig["settings"]> = {}): Availa
       reviewLinkDays: 60,
       retentionMonths: 12,
       enquiryRetentionMonths: 12,
+      galleryMaxUploadMb: 8,
+      videoHosts: ["youtube", "vimeo"],
       blockingCalendarIds: ["artist@example.com"],
       gigsCalendarId: "gigs@group.calendar.google.com",
       socialLinks: {},

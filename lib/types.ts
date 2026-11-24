@@ -1,6 +1,10 @@
 // Shared domain types. These mirror the database tables in
 // supabase/migrations/0001_init.sql, in camelCase.
 
+/** Video sites the gallery can embed (lib/gallery.ts knows each one's private embed address). */
+export const VIDEO_HOSTS = ["youtube", "vimeo"] as const;
+export type VideoHost = (typeof VIDEO_HOSTS)[number];
+
 /** Act identifier, for example "dj" or "piano" (acts.id). */
 export type ActId = string;
 
@@ -24,6 +28,10 @@ export interface Settings {
   retentionMonths: number;
   /** Months after it was received that a closed enquiry is kept (section 12, task 6). */
   enquiryRetentionMonths: number;
+  /** Largest photo upload, in MB (section 21, "[DEFAULT] 8 MB"). */
+  galleryMaxUploadMb: number;
+  /** Video sites gallery links may point to (section 21, "[DEFAULT] YouTube and Vimeo"). */
+  videoHosts: VideoHost[];
   blockingCalendarIds: string[];
   gigsCalendarId: string | null;
   socialLinks: Record<string, string>;

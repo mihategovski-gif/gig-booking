@@ -2,7 +2,8 @@
 // violations on the public pages and the admin login, at desktop and phone
 // width; the skip link works; every page has one h1. The status page with a
 // real booking is checked in cron-live.spec.ts and admin-live.spec.ts, the
-// review form and the reviews page with a review in review-live.spec.ts.
+// review form and the reviews page with a review in review-live.spec.ts, the
+// gallery with items and its open lightbox in gallery-live.spec.ts.
 import { expect, test } from "@playwright/test";
 import { expectNoAxeViolations } from "./helpers";
 
@@ -16,6 +17,8 @@ const PAGES = [
   "/en/booking/K7M2Q9XWTA",
   "/mk/reviews",
   "/en/reviews",
+  "/mk/gallery",
+  "/en/gallery",
   "/mk/review/not-a-real-review-link-0000000000000000000",
   "/admin/login",
 ];

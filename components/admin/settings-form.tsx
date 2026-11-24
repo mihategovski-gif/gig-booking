@@ -1,13 +1,16 @@
 "use client";
 // Admin settings (plan sections 4 and 9.3): calendars, booking rules,
-// per-weekday hours, acts, social links and service area, saved together.
+// per-weekday hours, acts, social links, service area and the gallery's upload
+// limit and video sites, saved together.
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useState, type ReactNode } from "react";
 import type { SettingsForm as Form } from "@/lib/admin-settings";
+import { VIDEO_HOSTS, type VideoHost } from "@/lib/types";
 import { alertText, btnPrimary, btnSecondary, card, input, label, sectionLabel, sendJson } from "./ui";
 
 const CALENDAR_ID = /^[^\s@,]+@[^\s@,]+\.[^\s@,]+$/;
+const HOST_NAMES: Record<VideoHost, string> = { youtube: "YouTube", vimeo: "Vimeo" };
 
 function Field({ text, hint, children }: { text: string; hint?: string; children: ReactNode }) {
   return (
@@ -255,6 +258,29 @@ export function SettingsForm({ initial, weekdays }: { initial: Form; weekdays: s
         <Field text={t("serviceArea")} hint={t("serviceAreaHint")}>
           <input maxLength={80} value={s.serviceArea} onChange={(e) => set({ serviceArea: e.target.value })} className={input} />
         </Field>
+      </Section>
+
+      <Section title={t("gallery")}>
+        <Field text={t("galleryMaxUpload")} hint={t("galleryMaxUploadHint")}>
+          <input type="number" min={1} max={20} step={1} required value={s.galleryMaxUploadMb} onChange={(e) => set({ galleryMaxUploadMb: num(e.target.value) })} className={input} />
+        </Field>
+        <fieldset>
+          <legend className={label}>{t("videoHosts")}</legend>
+          <div className="mt-1 flex flex-wrap gap-x-6">
+            {VIDEO_HOSTS.map((host) => (
+              <label key={host} className="flex min-h-11 items-center gap-2">
+                <input
+                  type="checkbox"
+                  className="size-5 accent-accent"
+                  checked={s.videoHosts.includes(host)}
+                  onChange={(e) => set({ videoHosts: e.target.checked ? VIDEO_HOSTS.filter((h) => h === host || s.videoHosts.includes(h)) : s.videoHosts.filter((h) => h !== host) })}
+                />
+                {HOST_NAMES[host]}
+              </label>
+            ))}
+          </div>
+          <p className="mt-1 text-sm text-muted">{t("videoHostsHint")}</p>
+        </fieldset>
       </Section>
 
       <div className="sticky bottom-0 -mx-4 flex flex-wrap items-center gap-4 border-t border-divider bg-bg/95 px-4 py-4">

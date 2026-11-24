@@ -1,5 +1,5 @@
 // Admin screens behind sign-in: sidebar (Requests with count, Gigs, Blocked
-// dates, Enquiries with the number of new ones, Reviews with count, Settings,
+// dates, Enquiries with the number of new ones, Gallery, Reviews with count, Settings,
 // calendar connection status, sign out) and the
 // "calendar access lost" banner.
 // Everything that reads data streams in behind Suspense and renders nothing

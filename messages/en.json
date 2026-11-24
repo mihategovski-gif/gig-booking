@@ -11,7 +11,8 @@
     "acts": "Acts",
     "reviews": "Reviews",
     "checkAvailability": "Check availability",
-    "skipToContent": "Skip to content"
+    "skipToContent": "Skip to content",
+    "gallery": "Gallery"
   },
   "Home": {
     "label": "Now booking {year}",
@@ -34,7 +35,10 @@
     "actsLoadError": "The acts can’t be shown right now.",
     "reviewsLabel": "Reviews",
     "reviewsHeading": "What clients say",
-    "allReviews": "All reviews"
+    "allReviews": "All reviews",
+    "galleryLabel": "Gallery",
+    "galleryHeading": "From past gigs",
+    "allGallery": "See the whole gallery"
   },
   "Book": {
     "metaTitle": "Book a DJ or pianist · [ARTIST NAME]",
@@ -344,7 +348,7 @@
     "others": {
       "heading": "Who else handles your details",
       "intro": "The site runs on services from other companies. They handle your details only to provide that service to us:",
-      "supabase": "Supabase keeps the database with the requests, on servers in Ireland (European Union).",
+      "supabase": "Supabase keeps the database with the requests, and the gallery photos, on servers in Ireland (European Union).",
       "google": "Google Calendar: the artist’s calendar gets an entry for each request and gig, with your name, phone number, venue, number of guests and notes.",
       "resend": "Resend sends the emails about your request.",
       "netlify": "Netlify hosts the website. Like any web server, it records technical details of each visit, such as your IP address.",
@@ -362,7 +366,7 @@
     },
     "cookies": {
       "heading": "Cookies",
-      "body": "The public pages set no cookies, and the site collects no visitor statistics. The admin area, which only the artist uses, has cookies that keep the artist signed in."
+      "body": "The public pages set no cookies, and the site collects no visitor statistics. If you play a video in the gallery, YouTube or Vimeo may set their own cookies. The admin area, which only the artist uses, has cookies that keep the artist signed in."
     },
     "rights": {
       "heading": "Your rights",
@@ -372,6 +376,11 @@
     "changes": {
       "heading": "Changes to this page",
       "body": "If we change how we handle your details, we update this page and the date at the top."
+    },
+    "gallery": {
+      "heading": "Photos and videos",
+      "body": "The gallery shows photos and videos from past gigs, and guests may appear in them. Before a photo is stored, the site removes its hidden details, such as where and with which camera it was taken. If you are in a photo or video and want it taken down, write to [CONTACT EMAIL].",
+      "videos": "The videos are kept on YouTube or Vimeo. This site does not contact them until you press play on a video; from then on their own privacy rules apply. YouTube videos play in its privacy-enhanced mode and Vimeo videos with “do not track”."
     }
   },
   "Reviews": {
@@ -474,6 +483,49 @@
       "summary": "Please check the marked fields.",
       "tooMany": "You have sent too many messages. Please try again in an hour.",
       "generic": "Your question could not be sent. Please try again in a moment."
+    }
+  },
+  "Gallery": {
+    "metaTitle": "Gallery · [ARTIST NAME]",
+    "metaDescription": "Photos and videos of [ARTIST NAME] playing DJ and piano sets at weddings, private parties and events.",
+    "label": "Gallery",
+    "heading": "Photos and videos",
+    "intro": "Moments from past gigs. Choose a photo or a video to see it larger.",
+    "none": "There are no photos or videos yet.",
+    "loadError": "The gallery can't be loaded right now. Please try again later.",
+    "filters": "Filter the gallery",
+    "filterAct": "Act",
+    "filterEvent": "Type of event",
+    "all": "All",
+    "shown": "{count, plural, one {# photo or video shown} other {# photos and videos shown}}",
+    "noMatch": "Nothing matches these filters.",
+    "photo": "Photo",
+    "video": "Video",
+    "videoLabel": "Video: {caption}",
+    "videoUntitled": "Video {number}",
+    "photoUntitled": "Photo {number}",
+    "viewer": "Gallery viewer",
+    "position": "{current} of {total}",
+    "close": "Close",
+    "previous": "Previous",
+    "next": "Next",
+    "play": "Play video",
+    "playHint": "The video loads from {host} only when you press play. {host} may then set its own cookies.",
+    "watchOn": "Watch on {host}",
+    "keyboardHint": "Left and right arrow keys: previous and next. Escape: close.",
+    "eventTypes": {
+      "wedding": "Wedding",
+      "birthday": "Birthday",
+      "corporate": "Corporate event",
+      "private_party": "Private party",
+      "restaurant": "Restaurant or bar",
+      "club": "Club",
+      "festival": "Festival",
+      "other": "Other"
+    },
+    "hosts": {
+      "youtube": "YouTube",
+      "vimeo": "Vimeo"
     }
   }
 }

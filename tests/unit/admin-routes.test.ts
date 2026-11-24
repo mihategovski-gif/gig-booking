@@ -26,6 +26,7 @@ const explode = (name: string) =>
 vi.mock("@/lib/admin-data", () => explode("admin-data"));
 vi.mock("@/lib/reviews-data", () => explode("reviews-data"));
 vi.mock("@/lib/enquiries-data", () => explode("enquiries-data"));
+vi.mock("@/lib/gallery-data", () => explode("gallery-data"));
 vi.mock("@/lib/availability-data", () => ({ ...explode("availability-data"), appUrl: () => "http://localhost:3000" }));
 
 const ADMIN = "artist@example.test";
@@ -81,6 +82,9 @@ describe("every /api/admin route refuses anyone but the admin", () => {
         "blocks/[id]/route.ts",
         "enquiries/route.ts",
         "enquiries/[id]/status/route.ts",
+        "gallery/route.ts",
+        "gallery/[id]/route.ts",
+        "gallery/upload/route.ts",
         "settings/route.ts",
         "logout/route.ts",
         "login/route.ts",

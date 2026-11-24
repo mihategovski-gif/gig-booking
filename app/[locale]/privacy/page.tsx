@@ -117,6 +117,11 @@ export default async function PrivacyPage({ params }: PageProps<"/[locale]/priva
           </Suspense>
         </Section>
 
+        <Section id="gallery" heading={t("gallery.heading")}>
+          <p>{t("gallery.body")}</p>
+          <p>{t("gallery.videos")}</p>
+        </Section>
+
         <Section id="cookies" heading={t("cookies.heading")}>
           <p>{t("cookies.body")}</p>
         </Section>
