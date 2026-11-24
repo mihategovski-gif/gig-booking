@@ -20,6 +20,18 @@ const nextConfig: NextConfig = {
   images: {
     remotePatterns: galleryImagePattern(),
   },
+  // Private pages and routes are never indexed (plan section 22). The pages
+  // also carry a robots meta tag, and robots.txt disallows them; this header
+  // covers the API responses too. The admin proxy sets the same header.
+  async headers() {
+    const noindex = [{ key: "X-Robots-Tag", value: "noindex, nofollow" }];
+    return [
+      { source: "/api/:path*", headers: noindex },
+      { source: "/admin/:path*", headers: noindex },
+      { source: "/:locale(mk|en)/booking/:path*", headers: noindex },
+      { source: "/:locale(mk|en)/review/:path*", headers: noindex },
+    ];
+  },
   experimental: {
     // The proxy (proxy.ts) runs on /api/admin/*, and Next.js then buffers the
     // request body up to this size and silently cuts off the rest (default

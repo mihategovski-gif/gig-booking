@@ -4,6 +4,12 @@
 // both languages, the gallery page, its filters and the lightbox work with the
 // keyboard alone, and the home page shows the gallery.
 //
+// Milestone 12: the browser checks the type and size and shrinks every photo
+// before sending it, so a request stays under Netlify's body limit. An 8 MB
+// camera photo is sent as well under 4.5 MB and stored upright at 2000 px with
+// no metadata; a file the browser cannot decode shows a clear message and
+// nothing is sent.
+//
 // Uses the REAL site, database and Storage bucket "gallery", with generated
 // test images (tests/helpers/gallery-images.ts) and a public test video link
 // (YouTube's embed is blocked in the browser, so nothing is loaded from it).
@@ -11,9 +17,12 @@
 // check fails, and the bucket's file list is compared with the one before.
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { adminDb } from "../../scripts/bookings/booking-tools";
+import { HOST_BODY_LIMIT_BYTES, UPLOAD_BUDGET_BYTES } from "../../lib/upload-resize";
 import {
   TEST_CAMERA,
   TEST_GPS,
+  brokenJpeg,
+  eightMbPhoto,
   exifHasGps,
   gif,
   jpegAppSegments,
@@ -70,6 +79,15 @@ async function tabTo(page: Page, target: Locator, max = 80) {
   throw new Error(`Tab never reached ${target}`);
 }
 
+/** One upload as the admin page sent it (recorded in the page, see addInitScript below). */
+interface SentUpload {
+  bodyBytes: number;
+  fileBytes: number;
+  type: string;
+  width: number;
+  height: number;
+}
+
 const focusInDialog = (page: Page) => page.evaluate(() => !!document.activeElement?.closest("dialog[open]"));
 
 test("gallery: upload, refuse, captions rule, video, publish, filters and lightbox by keyboard, then everything deleted", async ({ page, request }, testInfo) => {
@@ -86,9 +104,34 @@ test("gallery: upload, refuse, captions rule, video, publish, filters and lightb
 
   try {
     await signInAsAdmin(page);
+    // Records every upload the admin page sends: the exact size of the request
+    // body, and the file's size, type and pixels. (Playwright cannot read a
+    // multipart body that holds a file, so this is measured in the page.)
+    await page.addInitScript(() => {
+      const w = window as unknown as { __uploads: SentUpload[] };
+      w.__uploads = [];
+      const original = window.fetch.bind(window);
+      window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+        if (url.includes("/api/admin/gallery/upload") && init?.body instanceof FormData) {
+          const file = init.body.get("file");
+          const bodyBytes = (await new Response(init.body).arrayBuffer()).byteLength;
+          const entry: SentUpload = { bodyBytes, fileBytes: 0, type: "", width: 0, height: 0 };
+          if (file instanceof File) {
+            const bitmap = await createImageBitmap(file);
+            Object.assign(entry, { fileBytes: file.size, type: file.type, width: bitmap.width, height: bitmap.height });
+            bitmap.close();
+          }
+          w.__uploads.push(entry);
+        }
+        return original(input, init);
+      };
+    });
     await page.goto("/admin/gallery");
     await expect(page.getByRole("heading", { level: 1, name: "Галерија" })).toBeVisible();
     await expect(page.getByTestId("gallery-rights")).toContainText("право да ги користите");
+
+    const sentUploads = () => page.evaluate(() => (window as unknown as { __uploads: SentUpload[] }).__uploads);
 
     const upload = page.getByTestId("gallery-upload");
     const fileInput = upload.getByLabel("Фотографија", { exact: true });
@@ -109,6 +152,12 @@ test("gallery: upload, refuse, captions rule, video, publish, filters and lightb
     await upload.getByRole("button", { name: "Прикачи" }).click();
     await expect(uploadError).toHaveText("Датотеката е поголема од 8 MB. Намалете ја и обидете се повторно.");
 
+    // Looks like a JPEG from its first bytes, but the browser cannot decode it.
+    await fileInput.setInputFiles({ name: "broken.jpg", mimeType: "image/jpeg", buffer: brokenJpeg() });
+    await upload.getByRole("button", { name: "Прикачи" }).click();
+    await expect(uploadError).toContainText("Вашиот прелистувач не успеа да ја подготви оваа фотографија за прикачување, па не е испратена.");
+    expect(await sentUploads(), "the browser refused all four files itself; none was sent").toEqual([]);
+
     // The same through the API: 415 and 413.
     const post = (name: string, mimeType: string, buffer: Buffer) =>
       page.request.post("/api/admin/gallery/upload", {
@@ -120,7 +169,7 @@ test("gallery: upload, refuse, captions rule, video, publish, filters and lightb
     expect([tooBig.status(), await tooBig.json()]).toEqual([413, { error: "file_too_large", maxMb: 8 }]);
     expect(await bucketFiles()).toEqual(filesBefore);
     expect(await testRows()).toEqual([]);
-    console.log("Refused: text file named .jpg (415), GIF (415), 9 MB PNG (413); bucket unchanged");
+    console.log("Refused in the browser, nothing sent: text file named .jpg, GIF, 9 MB PNG, undecodable JPEG. Refused by the server through the API: 415, 413; bucket unchanged");
 
     // --- 2. A photo with GPS location in its EXIF and XMP is uploaded and published.
     const original = await jpegWithLocation();
@@ -148,6 +197,69 @@ test("gallery: upload, refuse, captions rule, video, publish, filters and lightb
     expect(jpegAppSegments(bytes).filter((s) => s.marker !== 0xe0)).toEqual([]);
     for (const trace of [TEST_CAMERA, TEST_GPS.xmp, "GPS", "Exif"]) expect(bytes.includes(trace)).toBe(false);
     console.log(`Stored ${a.image_path}: ${bytes.length} bytes, 2000 x 1333, no EXIF, XMP, IPTC or ICC; original had GPS in EXIF and XMP`);
+    const sentA = await sentUploads();
+    expect(sentA).toHaveLength(1);
+    expect(sentA[0]).toMatchObject({ type: "image/jpeg", width: 2000, height: 1333 });
+
+    // --- 2b. An 8 MB camera photo (the default limit), stored sideways with GPS:
+    // the browser sends it well under Netlify's ~4.5 MB, upright and at most 2000 px.
+    const MiB = 1024 * 1024;
+    const eight = await eightMbPhoto();
+    const eightMeta = await metadataOf(eight);
+    expect(eight.length).toBeGreaterThan(7.5 * MiB);
+    expect(eight.length).toBeLessThanOrEqual(8 * MiB);
+    expect([eightMeta.width, eightMeta.height, eightMeta.orientation, exifHasGps(eightMeta.exif)]).toEqual([6000, 4000, 6, true]);
+    const capE = { mk: `${MARK}: 8 MB фотографија`, en: `${MARK}: 8 MB photo` };
+    await fileInput.setInputFiles({ name: "DSC_0001.JPG", mimeType: "image/jpeg", buffer: eight });
+    await upload.getByLabel("Опис (македонски)").fill(capE.mk);
+    await upload.getByLabel("Опис (англиски)").fill(capE.en);
+    await upload.getByRole("button", { name: "Прикачи" }).click();
+    await expect(upload.getByText("Фотографијата е прикачена.")).toBeVisible({ timeout: 30_000 });
+    const sentAll = await sentUploads();
+    expect(sentAll).toHaveLength(2);
+    const sent = sentAll[1];
+    // Shrunk and turned upright in the browser, before the server saw it.
+    expect(sent).toMatchObject({ type: "image/jpeg", width: 1333, height: 2000 });
+    expect(sent.fileBytes).toBeLessThanOrEqual(UPLOAD_BUDGET_BYTES);
+    expect(sent.bodyBytes).toBeLessThan(HOST_BODY_LIMIT_BYTES);
+    const e8 = await rowByCaption(capE.en);
+    expect(e8).toMatchObject({ kind: "image", is_published: false, image_width: 1333, image_height: 2000 });
+    expect(e8.image_path).toMatch(/^[0-9a-f]{32}\.jpg$/);
+    const e8Bytes = await (await request.get(`${process.env.NEXT_PUBLIC_SUPABASE_URL!.replace(/\/+$/, "")}/storage/v1/object/public/${BUCKET}/${e8.image_path}`)).body();
+    const e8Meta = await metadataOf(e8Bytes);
+    expect(e8Meta).toMatchObject({ format: "jpeg", width: 1333, height: 2000 });
+    expect([e8Meta.exif, e8Meta.xmp, e8Meta.iptc, e8Meta.icc]).toEqual([undefined, undefined, undefined, undefined]);
+    for (const trace of [TEST_CAMERA, "GPS", "Exif"]) expect(e8Bytes.includes(trace)).toBe(false);
+    console.log(
+      `8 MB photo: chose ${(eight.length / MiB).toFixed(2)} MB (6000 x 4000, sideways, GPS); the browser sent a ${sent.width} x ${sent.height} JPEG of ${(sent.fileBytes / MiB).toFixed(2)} MB in a request body of ${(sent.bodyBytes / MiB).toFixed(2)} MB (limit about 4.5 MB); stored ${e8Bytes.length} bytes, 1333 x 2000 upright, no metadata`,
+    );
+    const cardE = page.locator(`[data-testid="gallery-item"][data-id="${e8.id}"]`);
+    await cardE.getByRole("button", { name: "Избриши" }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "Избриши" }).click();
+    await expect(cardE).toHaveCount(0, { timeout: 20_000 }); // the list refreshes after the delete, slower while the whole suite runs
+
+    // --- 2c. Worst case: a PNG of pure noise just under 8 MB does not compress, so
+    // the browser has to step down (PNG, then WebP or JPEG at lower quality) to fit.
+    const noise = await noisePng(7.5);
+    expect(noise.length).toBeLessThanOrEqual(8 * MiB);
+    const capN = { mk: `${MARK}: шум`, en: `${MARK}: noise` };
+    await fileInput.setInputFiles({ name: "noise.png", mimeType: "image/png", buffer: noise });
+    await upload.getByLabel("Опис (македонски)").fill(capN.mk);
+    await upload.getByLabel("Опис (англиски)").fill(capN.en);
+    await upload.getByRole("button", { name: "Прикачи" }).click();
+    await expect(upload.getByText("Фотографијата е прикачена.")).toBeVisible({ timeout: 60_000 });
+    const sentNoise = (await sentUploads())[2];
+    expect(sentNoise.fileBytes).toBeLessThanOrEqual(UPLOAD_BUDGET_BYTES);
+    expect(sentNoise.bodyBytes).toBeLessThan(HOST_BODY_LIMIT_BYTES);
+    expect(["image/webp", "image/jpeg"]).toContain(sentNoise.type);
+    const n = await rowByCaption(capN.en);
+    console.log(
+      `Noise PNG: chose ${(noise.length / MiB).toFixed(2)} MB; the browser sent a ${sentNoise.width} x ${sentNoise.height} ${sentNoise.type} of ${(sentNoise.fileBytes / MiB).toFixed(2)} MB (request ${(sentNoise.bodyBytes / MiB).toFixed(2)} MB); stored as ${n.image_path}`,
+    );
+    const cardN = page.locator(`[data-testid="gallery-item"][data-id="${n.id}"]`);
+    await cardN.getByRole("button", { name: "Избриши" }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "Избриши" }).click();
+    await expect(cardN).toHaveCount(0, { timeout: 20_000 });
 
     // --- 3. A photo with only the Macedonian caption cannot be published.
     await fileInput.setInputFiles({ name: "club.png", mimeType: "image/png", buffer: await pngWithText() });
@@ -327,7 +439,7 @@ test("gallery: upload, refuse, captions rule, video, publish, filters and lightb
       const card = page.locator(`[data-testid="gallery-item"][data-id="${row.id}"]`);
       await card.getByRole("button", { name: "Избриши" }).click();
       await page.getByRole("dialog").getByRole("button", { name: "Избриши" }).click();
-      await expect(card).toHaveCount(0);
+      await expect(card).toHaveCount(0, { timeout: 20_000 });
     }
     expect(await testRows()).toEqual([]);
     expect(await bucketFiles()).toEqual(filesBefore);

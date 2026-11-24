@@ -1,7 +1,50 @@
 {
-  "Metadata": {
-    "title": "[ARTIST NAME] · DJ and piano",
-    "description": "[ARTIST NAME]: DJ and pianist for weddings, private parties and events. Check the free dates and send a booking request online."
+  "Seo": {
+    "siteName": "[ARTIST NAME]",
+    "areaPlaceholder": "[SERVICE AREA]",
+    "imageAlt": "[ARTIST NAME]: DJ and live piano for weddings and events",
+    "home": {
+      "title": "DJ and piano for weddings and events in {area} | [ARTIST NAME]",
+      "description": "[ARTIST NAME] plays DJ and live piano sets at weddings, private parties and corporate events in {area}. See the free dates and send a booking request online."
+    },
+    "book": {
+      "title": "Book a DJ or pianist in {area}: free dates | [ARTIST NAME]",
+      "description": "Choose DJ, piano or both, a length and a date, then a start time from [ARTIST NAME]’s free times in {area}, and send a booking request in a few minutes."
+    },
+    "gallery": {
+      "title": "Photos and videos from weddings and events | [ARTIST NAME]",
+      "description": "Photos and videos of [ARTIST NAME] playing DJ and live piano sets at weddings, private parties and corporate events in {area}."
+    },
+    "reviews": {
+      "title": "Client reviews of the DJ and piano sets | [ARTIST NAME]",
+      "description": "What clients say about [ARTIST NAME] as a DJ and pianist at weddings, parties and corporate events in {area}: ratings, comments and replies."
+    },
+    "privacy": {
+      "title": "Privacy: what this booking site stores | [ARTIST NAME]",
+      "description": "What this booking site stores about you, why, who else handles it and for how long, and how to see, correct or delete your details."
+    },
+    "status": {
+      "title": "Your booking request | [ARTIST NAME]",
+      "description": "The status of your booking request with [ARTIST NAME]."
+    },
+    "review": {
+      "title": "Leave a review | [ARTIST NAME]",
+      "description": "Tell others how your event with [ARTIST NAME] went."
+    },
+    "act": {
+      "dj": {
+        "title": "DJ for weddings and events in {area} | [ARTIST NAME]",
+        "description": "[ARTIST NAME] as DJ for your wedding, party or corporate event in {area}: photos, videos, client reviews and the free dates, with booking online."
+      },
+      "piano": {
+        "title": "Live piano for weddings and events in {area} | [ARTIST NAME]",
+        "description": "Live piano by [ARTIST NAME] for weddings, dinners, receptions and corporate events in {area}: photos, videos, client reviews and the free dates online."
+      },
+      "other": {
+        "title": "{act} for weddings and events in {area} | [ARTIST NAME]",
+        "description": "{act} by [ARTIST NAME] for weddings, parties and corporate events in {area}: photos, videos, client reviews and the free dates, with booking online."
+      }
+    }
   },
   "Header": {
     "artistName": "[ARTIST NAME]",
@@ -38,11 +81,20 @@
     "allReviews": "All reviews",
     "galleryLabel": "Gallery",
     "galleryHeading": "From past gigs",
-    "allGallery": "See the whole gallery"
+    "allGallery": "See the whole gallery",
+    "moreAboutAct": "More about the {act} set"
+  },
+  "Act": {
+    "label": "The act",
+    "bookHeading": "Book the {act} set",
+    "bookIntro": "Choose the length and a date to see the free start times. Both acts can play at the same event, in one booking.",
+    "galleryHeading": "Photos and videos",
+    "reviewsHeading": "What clients say",
+    "allReviews": "All reviews",
+    "allGallery": "See the whole gallery",
+    "loadError": "This page can’t be shown right now. Please try again in a moment."
   },
   "Book": {
-    "metaTitle": "Book a DJ or pianist · [ARTIST NAME]",
-    "metaDescription": "Choose an act, a length, a date and a start time from [ARTIST NAME]’s free times and send a booking request.",
     "label": "Booking",
     "heading": "Book a date",
     "intro": "Choose the act and length, then a date and a start time from the free times.",
@@ -273,8 +325,6 @@
     "socialPlaceholder": "[SOCIAL MEDIA LINKS]"
   },
   "Status": {
-    "metaTitle": "Your booking request · [ARTIST NAME]",
-    "metaDescription": "The status of your booking request with [ARTIST NAME].",
     "label": "Booking request",
     "heading": {
       "pending": "Request sent",
@@ -317,8 +367,6 @@
     "loadError": "This request can’t be loaded right now. Please try again in a moment."
   },
   "Privacy": {
-    "metaTitle": "Privacy · [ARTIST NAME]",
-    "metaDescription": "What this booking site stores about you, why, who else handles it and for how long.",
     "label": "Privacy",
     "heading": "Your details and this site",
     "updated": "Last updated: 23 November 2026",
@@ -384,8 +432,6 @@
     }
   },
   "Reviews": {
-    "metaTitle": "Reviews · [ARTIST NAME]",
-    "metaDescription": "What clients say about [ARTIST NAME] as a DJ and pianist at weddings, parties and events.",
     "label": "Reviews",
     "heading": "What clients say",
     "intro": "Reviews from clients after their event. Every review comes from a real booking.",
@@ -400,8 +446,6 @@
     "list": "Reviews"
   },
   "Review": {
-    "metaTitle": "Leave a review · [ARTIST NAME]",
-    "metaDescription": "Tell others how your event with [ARTIST NAME] went.",
     "label": "Review",
     "heading": "How was your event?",
     "intro": "Thank you for booking [ARTIST NAME]. Your review helps other people choose.",
@@ -486,8 +530,6 @@
     }
   },
   "Gallery": {
-    "metaTitle": "Gallery · [ARTIST NAME]",
-    "metaDescription": "Photos and videos of [ARTIST NAME] playing DJ and piano sets at weddings, private parties and events.",
     "label": "Gallery",
     "heading": "Photos and videos",
     "intro": "Moments from past gigs. Choose a photo or a video to see it larger.",

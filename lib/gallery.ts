@@ -13,6 +13,7 @@
 // then the file.
 
 import { DateTime } from "luxon";
+import { IMAGE_CONTENT_TYPES, type ImageFormat } from "./image-type";
 import type { Act, Settings, VideoHost } from "./types";
 
 // ---------------------------------------------------------------------------
@@ -94,7 +95,7 @@ export interface GalleryStorage {
   publicUrl(path: string): string;
 }
 
-export type ImageFormat = "jpeg" | "png" | "webp";
+export type { ImageFormat } from "./image-type";
 
 export interface ProcessedImage {
   bytes: Uint8Array;
@@ -129,18 +130,8 @@ export type GalleryResult = { ok: true; item: GalleryItem } | GalleryError;
 // File type from the content (section 14: never from the name)
 // ---------------------------------------------------------------------------
 
-const startsWith = (b: Uint8Array, bytes: number[], at = 0) => bytes.every((x, i) => b[at + i] === x);
-const ascii = (s: string) => [...s].map((c) => c.charCodeAt(0));
-
-/** JPEG, PNG or WebP by their signatures; null for anything else. */
-export function sniffImageType(b: Uint8Array): ImageFormat | null {
-  if (b.length >= 3 && startsWith(b, [0xff, 0xd8, 0xff])) return "jpeg";
-  if (b.length >= 8 && startsWith(b, [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])) return "png";
-  if (b.length >= 12 && startsWith(b, ascii("RIFF")) && startsWith(b, ascii("WEBP"), 8)) return "webp";
-  return null;
-}
-
-export const IMAGE_CONTENT_TYPES: Record<ImageFormat, string> = { jpeg: "image/jpeg", png: "image/png", webp: "image/webp" };
+export { IMAGE_CONTENT_TYPES };
+export { sniffImageType } from "./image-type";
 const EXTENSIONS: Record<ImageFormat, string> = { jpeg: "jpg", png: "png", webp: "webp" };
 
 /** A random file name in the bucket: 32 hex characters and the format's extension. */

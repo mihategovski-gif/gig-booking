@@ -3,12 +3,15 @@
 // each item edit the captions, act, event type and order, publish or
 // unpublish, change a video's poster, delete. The server checks everything
 // again; a photo without a caption in both languages cannot be published.
+// Photos and posters are shrunk in the browser before they are sent
+// (prepare-photo.ts), so uploads stay under the host's request size limit.
 import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useId, useRef, useState, type FormEvent } from "react";
 import type { AdminGalleryJson } from "@/lib/gallery-api";
 import type { VideoHost } from "@/lib/types";
+import { preparePhoto } from "./prepare-photo";
 import { alertText, btnDanger, btnPrimary, btnSecondary, card, input, label, sectionLabel, sendJson, type ApiReply } from "./ui";
 
 type Option = { id: string; name: string };
@@ -42,6 +45,16 @@ function fieldsJson(f: Fields) {
   };
 }
 
+/**
+ * Checks and shrinks a chosen photo in the browser. A failure comes back as a
+ * reply with status -1 (nothing was sent), for the same error texts.
+ */
+async function prepare(file: File, maxMb: number): Promise<{ file: File } | { reply: ApiReply }> {
+  const prepared = await preparePhoto(file, maxMb * 1024 * 1024);
+  if (prepared.ok) return { file: prepared.file };
+  return { reply: { status: -1, body: prepared.reason === "file_too_large" ? { error: prepared.reason, maxMb } : { error: prepared.reason } } };
+}
+
 /** Sends a multipart form. status 0 means the request did not reach the server. */
 async function sendForm(url: string, form: FormData): Promise<ApiReply> {
   try {
@@ -63,6 +76,7 @@ function useErrorText(maxMb: number, videoHosts: VideoHost[]) {
     switch (error) {
       case "captions_required":
       case "unsupported_type":
+      case "browser_failed":
       case "unreadable_image":
       case "too_many_pixels":
       case "not_found":
@@ -259,26 +273,32 @@ function UploadPhoto({ acts, eventTypes, maxMb, videoHosts }: FormProps) {
   const errorText = useErrorText(maxMb, videoHosts);
   const fileRef = useRef<HTMLInputElement>(null);
   const [fields, setFields] = useState<Fields>(EMPTY);
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState<false | "preparing" | "sending">(false);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState(false);
 
   async function submit(e: FormEvent) {
     e.preventDefault();
     setDone(false);
-    const file = fileRef.current?.files?.[0];
-    if (!file) return setError(t("errors.file"));
+    const chosen = fileRef.current?.files?.[0];
+    if (!chosen) return setError(t("errors.file"));
+    setBusy("preparing");
+    setError(null);
+    const prepared = await prepare(chosen, maxMb);
+    if ("reply" in prepared) {
+      setBusy(false);
+      return setError(errorText(prepared.reply));
+    }
     const json = fieldsJson(fields);
     const form = new FormData();
-    form.set("file", file);
+    form.set("file", prepared.file);
     form.set("captionMk", json.captionMk);
     form.set("captionEn", json.captionEn);
     form.set("actId", json.actId ?? "");
     form.set("eventType", json.eventType ?? "");
     form.set("sortOrder", String(json.sortOrder));
     form.set("isPublished", String(json.isPublished && hasBothCaptions(fields)));
-    setBusy(true);
-    setError(null);
+    setBusy("sending");
     const reply = await sendForm("/api/admin/gallery/upload", form);
     setBusy(false);
     if (reply.status !== 201) return setError(errorText(reply));
@@ -323,8 +343,8 @@ function UploadPhoto({ acts, eventTypes, maxMb, videoHosts }: FormProps) {
         )}
         {done && <p className="mt-4 text-text">{t("uploaded")}</p>}
       </div>
-      <button type="submit" className={`${btnPrimary} mt-6`} disabled={busy}>
-        {busy ? t("uploading") : t("upload")}
+      <button type="submit" className={`${btnPrimary} mt-6`} disabled={busy !== false}>
+        {busy === "preparing" ? t("preparing") : busy === "sending" ? t("uploading") : t("upload")}
       </button>
     </form>
   );
@@ -348,12 +368,22 @@ function AddVideo({ acts, eventTypes, maxMb, videoHosts }: FormProps) {
     setDone(false);
     setBusy(true);
     setError(null);
+    // The poster is checked and shrunk first, so a bad file stops before the video is added.
+    const chosen = posterRef.current?.files?.[0];
+    let poster: File | null = null;
+    if (chosen) {
+      const prepared = await prepare(chosen, maxMb);
+      if ("reply" in prepared) {
+        setBusy(false);
+        return setError(errorText(prepared.reply));
+      }
+      poster = prepared.file;
+    }
     const reply = await sendJson("/api/admin/gallery", "POST", { videoUrl: url, ...fieldsJson(fields) });
     if (reply.status !== 201) {
       setBusy(false);
       return setError(errorText(reply));
     }
-    const poster = posterRef.current?.files?.[0];
     if (poster) {
       const form = new FormData();
       form.set("file", poster);
@@ -453,14 +483,23 @@ function ItemActions({ item, acts, eventTypes, maxMb, videoHosts }: FormProps & 
     e.preventDefault();
     setBusy(true);
     setError(null);
+    const chosen = item.kind === "video" && !removePoster ? posterRef.current?.files?.[0] : undefined;
+    let poster: File | null = null;
+    if (chosen) {
+      const prepared = await prepare(chosen, maxMb);
+      if ("reply" in prepared) {
+        setBusy(false);
+        return setError(errorText(prepared.reply));
+      }
+      poster = prepared.file;
+    }
     const body = { ...fieldsJson(fields), isPublished: fields.isPublished && (item.kind === "video" || hasBothCaptions(fields)) };
     const reply = await sendJson(`/api/admin/gallery/${item.id}`, "PUT", item.kind === "video" ? { ...body, removePoster } : body);
     if (reply.status !== 200) {
       setBusy(false);
       return setError(errorText(reply));
     }
-    const poster = posterRef.current?.files?.[0];
-    if (item.kind === "video" && poster && !removePoster) {
+    if (poster) {
       const form = new FormData();
       form.set("file", poster);
       form.set("videoId", item.id);

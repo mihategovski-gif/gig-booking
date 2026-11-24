@@ -33,6 +33,55 @@ export async function jpegWithLocation(width = 3000, height = 2000): Promise<Buf
   return canvas(width, height).withExif(exif).withXmp(XMP).jpeg({ quality: 80 }).toBuffer();
 }
 
+/**
+ * A camera-sized photo of just under 8 MB (the default upload limit): 6000 x
+ * 4000 pixels of gradient with grain, stored sideways (EXIF orientation 6, so
+ * 4000 x 6000 when upright), with camera details and GPS location in EXIF.
+ * The JPEG quality is the highest that stays at or under `maxMb`.
+ */
+export async function eightMbPhoto(maxMb = 8): Promise<Buffer> {
+  const width = 6000;
+  const height = 4000;
+  const data = Buffer.alloc(width * height * 3);
+  let seed = 2024;
+  const clamp = (v: number) => Math.max(0, Math.min(255, v));
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      seed = (seed * 1103515245 + 12345) & 0x7fffffff;
+      const grain = ((seed >> 16) % 48) - 24;
+      const i = (y * width + x) * 3;
+      data[i] = clamp((x * 255) / width + grain);
+      data[i + 1] = clamp((y * 255) / height + grain);
+      data[i + 2] = clamp(120 + grain);
+    }
+  }
+  const encode = (quality: number) =>
+    sharp(data, { raw: { width, height, channels: 3 } })
+      .withExif(exif)
+      .withMetadata({ orientation: 6 })
+      .jpeg({ quality })
+      .toBuffer();
+  let best: Buffer | null = null;
+  for (let quality = 80; quality <= 95; quality++) {
+    const b = await encode(quality);
+    if (b.length > maxMb * 1024 * 1024) break;
+    best = b;
+  }
+  if (!best) throw new Error("Could not make a photo under the limit");
+  return best;
+}
+
+/** A file that starts like a JPEG but is not an image: passes the type check, cannot be decoded. */
+export function brokenJpeg(): Buffer {
+  const body = Buffer.alloc(200_000);
+  let seed = 7;
+  for (let i = 0; i < body.length; i++) {
+    seed = (seed * 1103515245 + 12345) & 0x7fffffff;
+    body[i] = seed >> 16;
+  }
+  return Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), body]);
+}
+
 /** A JPEG stored sideways: 400 x 200 pixels with EXIF orientation 6 (turn 90° clockwise to view). */
 export async function sidewaysJpeg(): Promise<Buffer> {
   return canvas(400, 200).withMetadata({ orientation: 6 }).jpeg().toBuffer();

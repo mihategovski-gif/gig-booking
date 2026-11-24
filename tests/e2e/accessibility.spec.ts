@@ -19,6 +19,8 @@ const PAGES = [
   "/en/reviews",
   "/mk/gallery",
   "/en/gallery",
+  "/mk/dj",
+  "/en/piano",
   "/mk/review/not-a-real-review-link-0000000000000000000",
   "/admin/login",
 ];

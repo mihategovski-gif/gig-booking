@@ -15,13 +15,13 @@ import { SiteFooter } from "@/components/site-footer";
 import { SiteHeader } from "@/components/site-header";
 import { routing, type Locale } from "@/i18n/routing";
 import { loadPublishedReviews } from "@/lib/reviews-data";
+import { publicPageMetadata } from "@/lib/seo-metadata";
 import { loadSiteConfig } from "@/lib/site-data";
 
 export async function generateMetadata({ params }: PageProps<"/[locale]/reviews">): Promise<Metadata> {
   const { locale } = await params;
   if (!hasLocale(routing.locales, locale)) return {};
-  const t = await getTranslations({ locale, namespace: "Reviews" });
-  return { title: t("metaTitle"), description: t("metaDescription") };
+  return publicPageMetadata(locale, "reviews");
 }
 
 async function ReviewList({ locale }: { locale: Locale }) {

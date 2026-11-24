@@ -12,13 +12,13 @@ import { SiteFooter } from "@/components/site-footer";
 import { SiteHeader } from "@/components/site-header";
 import { routing, type Locale } from "@/i18n/routing";
 import { supabaseAvailabilityData } from "@/lib/availability-data";
+import { publicPageMetadata } from "@/lib/seo-metadata";
 import { parseActsParam, toPublicBookingConfig, type PublicBookingConfig } from "@/lib/booking-wizard";
 
 export async function generateMetadata({ params }: PageProps<"/[locale]/book">): Promise<Metadata> {
   const { locale } = await params;
   if (!hasLocale(routing.locales, locale)) return {};
-  const t = await getTranslations({ locale, namespace: "Book" });
-  return { title: t("metaTitle"), description: t("metaDescription") };
+  return publicPageMetadata(locale, "book");
 }
 
 export default async function BookPage({ params, searchParams }: PageProps<"/[locale]/book">) {

@@ -165,7 +165,8 @@ and put the same value in `.env.local` and, in milestone 13, in Netlify's enviro
 
 ## Public pages
 
-- `/mk`, `/en`: home page. Act cards show each act's description from admin Settings > Настапи; empty descriptions show a placeholder. Below them, the first six published gallery items and the three newest approved reviews (each section is left out while it has nothing to show).
+- `/mk`, `/en`: home page. Act cards show each act's description from admin Settings > Настапи (empty descriptions show a placeholder), with a link to the act's page and one to book it. Below them, the first six published gallery items and the three newest approved reviews (each section is left out while it has nothing to show).
+- `/mk/dj`, `/mk/piano`, `/en/dj`, `/en/piano`: the act pages: the act's name and description (admin Settings > Настапи), a button to the booking page with that act chosen, the published gallery items marked with the act, and up to six approved reviews of gigs that included it (sections with nothing to show are left out). An act switched off in Settings has no page.
 - `/mk/gallery`, `/en/gallery`: the gallery (see "Gallery").
 - `/mk/reviews`, `/en/reviews`: approved reviews, their average and count, and the social links.
 - `/mk/review/<link>`: the review form, opened only from the review-request email. Not indexed by search engines.
@@ -175,13 +176,17 @@ and put the same value in `.env.local` and, in milestone 13, in Netlify's enviro
 
 The public pages set no cookies at all (the language cookie of `next-intl` is switched off: the language is always in the address).
 
+Search engines: see "Search visibility".
+
 ### Placeholders still on the site
 
 Text in brackets is content the artist has not given yet. All are in `messages/en.json` and `messages/mk.json` (search for `[`), except the act descriptions, which are typed in admin.
 
 | Placeholder (English / Macedonian) | Where it shows |
 | --- | --- |
-| `[ARTIST NAME]` / `[ИМЕ НА УМЕТНИКОТ]` | Top bar, page titles and descriptions, footer, email signature, status and privacy pages (12 texts per language) |
+| `[ARTIST NAME]` / `[ИМЕ НА УМЕТНИКОТ]` | Top bar, page titles, descriptions and share tags, the structured data, footer, email signature, status and privacy pages (28 texts per language) |
+| `[SERVICE AREA]` / `[ГРАД ИЛИ РЕГИОН]` | Page titles and descriptions and the structured data, while admin Settings > "Град или регион" is empty. Type the city or region there and the placeholder disappears by itself; for a different form in each language, type both with a slash: `Скопје / Skopje` |
+| `[SHARE IMAGE: replace with a 1200 x 630 photo]` | The picture shown when a page is shared on social media or in a chat: `public/share/default.png` (see "Search visibility") |
 | `[SHORT DESCRIPTION OF THE ARTIST AND THE ACTS.]` / `[КРАТОК ОПИС НА УМЕТНИКОТ И НА НАСТАПИТЕ.]` | Home page, under the headline |
 | `[HERO VIDEO]` / `[ВИДЕО ЗА НАСЛОВНАТА СТРАНИЦА]` | Home page media area, until there is a video |
 | `[DJ DESCRIPTION]` / `[ОПИС НА ДИЏЕЈ НАСТАПОТ]`, `[PIANO DESCRIPTION]` / `[ОПИС НА ПИЈАНО НАСТАПОТ]` | Home page act cards, while the descriptions in admin Settings > Настапи are empty |
@@ -192,7 +197,7 @@ Text in brackets is content the artist has not given yet. All are in `messages/e
 
 The review form also says `[CONTACT EMAIL]` / `[Е-ПОШТА ЗА КОНТАКТ]` for a link that does not work, and the review-request email names `[ARTIST NAME]`.
 
-`[ACT DESCRIPTION]` / `[ОПИС НА НАСТАПОТ]` is only for an act other than DJ and piano, so it is never shown today.
+`[DJ DESCRIPTION]` and `[PIANO DESCRIPTION]` also show on the act pages while the descriptions in Settings are empty. `[ACT DESCRIPTION]` / `[ОПИС НА НАСТАПОТ]` is only for an act other than DJ and piano, so it is never shown today.
 
 ### Privacy page: points to confirm
 
@@ -277,7 +282,11 @@ For a date that shows no free time, a client can still ask (plan section 23). An
 
 Photos and videos from past gigs (plan section 21). Admin, **Галерија**.
 
-**Upload a photo** ("Прикачи фотографија"): choose a JPEG, PNG or WebP file of at most 8 MB (Settings > Галерија), write the description in Macedonian and English, optionally choose the act, the type of event and the order, tick "Објави на сајтот" and press **Прикачи**. Before the photo is stored, the site:
+**Upload a photo** ("Прикачи фотографија"): choose a JPEG, PNG or WebP file of at most 8 MB (Settings > Галерија), write the description in Macedonian and English, optionally choose the act, the type of event and the order, tick "Објави на сајтот" and press **Прикачи**.
+
+First, **your browser** checks the file (type and size), turns it upright, shrinks it so its longer side is at most 2000 pixels and saves it again (the button says "Се подготвува…"). Only that smaller copy is sent, normally well under 1 MB and never over 3.5 MB, because the host (Netlify) refuses requests over about 6 MB, which is about 4.5 MB of photo. A photo the browser cannot open (damaged, or a format it does not read) is not sent; the page says so and suggests another browser or saving the photo as JPEG first. Video posters go through the same steps.
+
+Then, before the photo is stored, the site checks and cleans it again:
 
 - checks from the file's content (not its name) that it really is a JPEG, PNG or WebP; anything else is refused ("Ова не е JPEG, PNG или WebP фотографија."), as is a file over the limit;
 - turns it upright if the camera stored it sideways, and shrinks it so its longer side is at most 2000 pixels;
@@ -296,7 +305,7 @@ Publish only photos and videos you have the right to use, and ask guests who can
 
 - `/mk/gallery`, `/en/gallery`: every published item in a grid, with filter buttons for the act and the type of event (only the ones that occur). Clicking a photo or video opens it large; the arrow keys move between items, Escape closes, and Tab stays inside while it is open.
 - The home page: the first six published items, with a link to the whole gallery. The top bar has a Gallery link.
-- The act pages (`/mk/dj`, `/mk/piano`) come in milestone 12 and will show the items marked with that act.
+- The act pages (`/mk/dj`, `/mk/piano`, `/en/dj`, `/en/piano`) show the items marked with that act.
 
 **Try it yourself** (with `npm run dev` running):
 
@@ -308,6 +317,42 @@ Publish only photos and videos you have the right to use, and ask guests who can
 6. Open http://localhost:3000/en: the items show under "From past gigs".
 7. Back in admin, press **Избриши** on each test item. In Supabase, Storage > `gallery` is empty again.
 
+## Search visibility
+
+So that people searching for a DJ or pianist in your area find the site, and shared links look good (plan section 22).
+
+**What the site does**
+
+- **Titles and descriptions**: every public page has its own title (about 60 characters) and description (about 155) in each language, in `messages/mk.json` and `messages/en.json` under `Seo`. They use `[ARTIST NAME]` and the city or region from admin Settings > "Град или регион" (`[SERVICE AREA]` / `[ГРАД ИЛИ РЕГИОН]` while it is empty). The browser tab shows the title.
+- **Act pages** `/mk/dj`, `/mk/piano`, `/en/dj`, `/en/piano` (see "Public pages"), linked from the home page.
+- **Language signals**: `lang="mk"` or `lang="en"` on each page, a canonical address, and links to the same page in the other language (`hreflang` mk, en, and x-default, which is the Macedonian page because `/` opens Macedonian).
+- **Sharing**: Open Graph and Twitter card tags on every public page, with the share image `public/share/default.png` (1200 x 630).
+- **`/sitemap.xml`**: the 7 public pages in both languages (14 addresses), each with its other-language version. An act switched off in Settings is left out.
+- **`/robots.txt`**: allows the site; disallows `/admin`, `/api`, the booking status pages (`/mk/booking/`, `/en/booking/`) and the review-link pages (`/mk/review/`, `/en/review/`), and names the sitemap.
+- **Private pages are `noindex`**: the booking status, review-link and admin pages carry `<meta name="robots" content="noindex, nofollow">`, and they and every `/api` address also send the header `X-Robots-Tag: noindex, nofollow`. They are not in the sitemap and have no canonical or share tags.
+- **Structured data** on the home page: the artist as a schema.org `MusicGroup` with name, address, description, area served and, once added in Settings, the social links (`sameAs`). No rating or review markup, as the plan asks.
+- **Every address is built from `APP_URL`**: canonical links, `hreflang` links, sitemap entries, the sitemap line in robots.txt, the share image and the structured data. While developing it is `http://localhost:3000`; on Netlify set `APP_URL` to the real address (for example `https://www.your-domain.mk`, no slash at the end) and they all switch.
+
+**Replacing the share image**: make a 1200 x 630 pixel PNG (a photo with your name on it works well; keep important parts away from the edges, as some apps crop it), save it as `public/share/default.png` over the placeholder, and deploy. To use a JPEG instead, also change `SHARE_IMAGE` in `lib/seo.ts`.
+
+**Check it yourself** (with `npm run dev` running):
+
+1. **Titles**: open each of these and read the browser tab: http://localhost:3000/mk, http://localhost:3000/mk/dj, http://localhost:3000/mk/piano, http://localhost:3000/mk/book, http://localhost:3000/mk/gallery, http://localhost:3000/mk/reviews, http://localhost:3000/mk/privacy, and the same with `/en`. Every one is different. To see the description and the other tags, press F12, open **Elements** and expand `<head>`.
+2. **Service area**: in admin Settings type `Скопје / Skopje` in "Град или регион" and save; reload http://localhost:3000/mk/dj (tab: "Диџеј за свадби и настани во Скопје | …") and http://localhost:3000/en/dj ("… in Skopje | …"). Empty it again if you like.
+3. **Sitemap**: http://localhost:3000/sitemap.xml lists 14 addresses; none contains `booking`, `review/`, `admin` or `api`.
+4. **robots.txt**: http://localhost:3000/robots.txt.
+5. **noindex**: open http://localhost:3000/en/booking/K7M2Q9XWTA, press F12, **Network**, reload, click the first line (`K7M2Q9XWTA`): under Response Headers, `X-Robots-Tag: noindex, nofollow`; in **Elements**, `<meta name="robots" content="noindex, nofollow">`. The same for http://localhost:3000/admin/login and http://localhost:3000/api/reviews (header only, it is not a page). A public page such as http://localhost:3000/en has no such header and `index, follow` in its tag.
+6. **Share previews**: preview tools must reach the site, so they work only once it is online. Locally, press Ctrl+U on http://localhost:3000/en/dj and search (Ctrl+F) for `og:`: title, description, address and image. After deployment, paste a page address into https://www.opengraph.xyz/ or Facebook's https://developers.facebook.com/tools/debug/ , or send it to yourself in WhatsApp or Viber, and you should see the share image, title and description.
+7. **Structured data**: press Ctrl+U on http://localhost:3000/mk, search for `ld+json`, copy the whole `<script type="application/ld+json">…</script>` line, and paste it at https://validator.schema.org/ ("Code snippet", then "Run test"): one `MusicGroup`, no errors. Google's Rich Results Test will probably find no "rich result" items; that is expected, as Google has no special search result for this type, though it still reads the data.
+
+**Your own steps once the site is live** (only you can do these, with your Google account):
+
+1. **Google Search Console**: go to https://search.google.com/search-console, choose **Add property**. "Domain" (recommended) asks you to add a TXT record at your domain registrar; "URL prefix" with your `https://` address can instead be verified with the HTML tag option (send the tag to the developer to add). Wait until it says verified.
+2. **Submit the sitemap**: in Search Console, **Sitemaps**, type `sitemap.xml` and press **Submit**. After a few days it should say "Success" with 14 discovered pages.
+3. **Ask Google to look now** (optional): **URL inspection**, paste `https://<your domain>/mk`, then **Request indexing**; repeat for `/en`, `/mk/dj` and `/mk/piano`.
+4. **Google Business Profile**: go to https://business.google.com, add your business with your artist name, a category such as "DJ service" or "Musician", choose that you serve customers at their locations (so no street address is shown) and add your service area, your website (`https://<your domain>/mk`), phone and some photos. Google then verifies you (by phone, email, video or postcard). This is what makes you appear on Google Maps and in "DJ near me" searches. Reviews there are Google's own and separate from the site's.
+5. Optional: Bing Webmaster Tools (https://www.bing.com/webmasters) can import everything from Search Console in one step.
+
 ## Deployment
 
 To be written by the agent in milestone 13.
@@ -315,6 +360,22 @@ To be written by the agent in milestone 13.
 ## Decisions
 
 Decisions the agent made that the plan does not cover. Newest first.
+
+- 2026-11-24, milestone 12:
+  - **Photos are shrunk in the browser before upload** (owner's instruction, fixing the Netlify body limit left from milestone 11). The admin form checks the file's type from its first bytes and its size against the limit in Settings, then draws it upright on a canvas (`createImageBitmap` with the EXIF orientation) of at most 2000 px and re-encodes it, which also drops all metadata. It tries, best first: JPEG stays JPEG at quality 0.9, 0.82, 0.72, 0.6; PNG stays PNG if it fits, else WebP (keeps transparency) at 0.9 to 0.7; WebP stays WebP; JPEG is a last resort only for images with no transparent pixels; then the same at 75 % of the size, down to about 640 px. The first result of at most **3.5 MB** is sent (`UPLOAD_BUDGET_BYTES` in `lib/upload-resize.ts`): with the form around it that is under 4.5 MB, and under Netlify's 6 MB after base64. In practice a camera photo becomes 0.3 to 1.5 MB (the 8 MB test photo: 0.48 MB). Browsers that cannot write WebP (they silently return PNG) skip those steps.
+  - **The server is unchanged**: it checks the type from the content, the size limit, the pixel limit, turns the photo upright, resizes and strips all metadata exactly as before, so a photo sent any other way (or by an old browser tab) is still checked. The upload limit in Settings (default 8 MB) now applies to the file the admin chooses (checked in the browser) and again to what arrives. The signature check moved to `lib/image-type.ts`, shared by the browser and the server.
+  - **"The browser cannot process this photo"**: when the browser cannot decode the file, has no canvas, or cannot get it under 3.5 MB, nothing is sent and the form says so in plain words, suggesting a current Chrome, Edge, Firefox or Safari or saving the photo as JPEG. A file that is not JPEG, PNG or WebP, or over the limit, gets the same messages as before, now without being sent. A video poster is prepared before the video is added, so a bad poster stops the whole action instead of leaving a video without it.
+  - **Titles and descriptions** are in a new message namespace `Seo` (the old `Metadata` namespace and the `metaTitle`/`metaDescription` keys were removed), one pair per page, with " | " before the artist's name as in the plan's example. DJ and piano have their own act-page texts; any other act would use a general one with its name. The Macedonian texts avoid words that assume the artist's gender ("пијано во живо" rather than "пијанист/пијанистка", no pronoun before the name). With a real name and area every title is at most 65 characters and every description at most 165 (unit test); with the bracketed placeholders they are longer.
+  - **Service area**: one setting (the schema has one column), used in both languages. "Скопје / Skopje" gives the Macedonian form before the slash and the English one after it; while it is empty, the bracketed placeholder shows (owner's instruction). It is read on each request, so a change in Settings shows at once. If the settings cannot be read, the page still gets its title with the placeholder.
+  - **x-default** points at the Macedonian page, because `/` opens Macedonian. Open Graph locales are `mk_MK` and `en_US`.
+  - **Private pages** (status, review link) keep their own title and description and get `noindex` but no canonical, alternates or share tags. `X-Robots-Tag: noindex, nofollow` is sent by `next.config.ts` for `/api/*`, `/admin*`, `/mk|en/booking/*` and `/mk|en/review/*` (the admin proxy already sent it).
+  - **Act pages** exist only for the plan's acts (`ACT_PAGE_IDS` in `lib/seo.ts`: dj, piano). Any other address under `/mk/` or `/en/` is a real 404, decided before the page starts streaming; this needs `export const instant = false` on the page, which tells Next.js the page waits for its address on navigation. An act switched off in Settings shows "not found" with `noindex` (the status is 200, because the check needs the database and the page has already started streaming), and is left out of the sitemap and the home page. The page shows the act's gallery items (all of them, no filters) and up to six newest reviews of gigs that included it, with links to the gallery and reviews pages.
+  - **Home act cards** now have two links: "More about the … set" (the act page, as plan section 9.1 asks) and "Book …" (the booking page with the act chosen), as before.
+  - **Share image**: a placeholder PNG in the site's colours with `[ARTIST NAME]` and a note to replace it, at `public/share/default.png` (made once with sharp). Act pages use the same image; the plan allows their own ("may"), which can be added later.
+  - **Structured data**: `MusicGroup` rather than `Person`, because only `MusicGroup` (an organisation type) has `areaServed` on schema.org, and it is also used for solo performers. Fields: `@id`, name, URL of the home page in that language, the home page description, the share image, the area served as a `Place`, and `sameAs` with the https social links (left out while there are none). No `genre` ("DJ" and "piano" are not music genres) and no rating or review markup. The text is escaped so it can never close its `<script>` tag. Left out if the settings cannot be read.
+  - **Sitemap and robots.txt** are built on each request (`connection()`), so they follow `APP_URL` and the acts switched on in Settings without a new deploy. The sitemap has no `lastmod` (pages have no reliable change date), weekly change frequency (yearly for privacy) and priorities 1 (home), 0.8, 0.2 (privacy). robots.txt disallows `/mk/review/` with the slash, so the public `/mk/reviews` page stays allowed.
+  - Next.js sends page metadata in the `<head>` to crawlers that do not run scripts (Facebook, WhatsApp and similar) and streams it for browsers and Googlebot, which Next.js documents as read correctly. This default was kept.
+  - "Regenerate pages when their content changes" (section 22): the public pages already read the database on every request (milestones 4 to 11), so a change in admin shows at once.
 
 - 2026-11-24, milestone 11:
   - **The upload limit and the video sites are settings** (plan section 21 marks both `[DEFAULT]`): migration `0010` (applied) adds `settings.gallery_max_upload_mb` (default 8, 1 to 20) and `settings.video_hosts` (default YouTube and Vimeo), editable in admin Settings > Галерија. Only YouTube and Vimeo can be chosen, because the site must know each site's private embed address; the database check names them. `update_admin_settings` was replaced to save them and keeps the stored values when the previous code version calls it during a deploy.

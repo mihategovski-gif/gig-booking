@@ -12,13 +12,13 @@ import { GalleryView } from "@/components/site/gallery-view";
 import { SiteFooter } from "@/components/site-footer";
 import { SiteHeader } from "@/components/site-header";
 import { routing, type Locale } from "@/i18n/routing";
+import { publicPageMetadata } from "@/lib/seo-metadata";
 import { publicGallery } from "@/lib/gallery-data";
 
 export async function generateMetadata({ params }: PageProps<"/[locale]/gallery">): Promise<Metadata> {
   const { locale } = await params;
   if (!hasLocale(routing.locales, locale)) return {};
-  const t = await getTranslations({ locale, namespace: "Gallery" });
-  return { title: t("metaTitle"), description: t("metaDescription") };
+  return publicPageMetadata(locale, "gallery");
 }
 
 async function Items({ locale }: { locale: Locale }) {

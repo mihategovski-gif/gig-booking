@@ -1,8 +1,9 @@
 // Home page (plan section 9.1): top bar, hero with "Check availability" and
 // "Hear the acts", a media area for the hero video, the two act cards, the
 // first six published gallery items, the newest approved reviews, footer. Act
-// cards link to the booking page with the act chosen until the act pages
-// exist (milestone 12).
+// cards link to the act pages and to the booking page with the act chosen.
+// Structured data (JSON-LD) describes the artist (plan section 22).
+import type { Metadata } from "next";
 import { DateTime } from "luxon";
 import { hasLocale } from "next-intl";
 import { getTranslations, setRequestLocale } from "next-intl/server";
@@ -19,12 +20,42 @@ import { Link } from "@/i18n/navigation";
 import { routing, type Locale } from "@/i18n/routing";
 import { publicGallery } from "@/lib/gallery-data";
 import { loadPublishedReviews } from "@/lib/reviews-data";
+import { artistJsonLd, isActPageId, jsonLdText, serviceAreaFor, siteBaseUrl } from "@/lib/seo";
+import { publicPageMetadata } from "@/lib/seo-metadata";
 import { loadSiteConfig } from "@/lib/site-data";
 
 /** Approved reviews shown on the home page, newest first (plan section 11, step 5). */
 const HOME_REVIEWS = 3;
 /** Published gallery items shown on the home page, in gallery order (plan section 21). */
 const HOME_GALLERY = 6;
+
+export async function generateMetadata({ params }: PageProps<"/[locale]">): Promise<Metadata> {
+  const { locale } = await params;
+  if (!hasLocale(routing.locales, locale)) return {};
+  return publicPageMetadata(locale, "home");
+}
+
+/** The artist as schema.org data. Left out if the settings cannot be read. */
+async function ArtistStructuredData({ locale }: { locale: Locale }) {
+  await connection();
+  let config;
+  try {
+    config = await loadSiteConfig();
+  } catch {
+    return null;
+  }
+  const t = await getTranslations({ locale, namespace: "Seo" });
+  const area = serviceAreaFor(config.settings.serviceArea, locale, t("areaPlaceholder"));
+  const data = artistJsonLd({
+    base: siteBaseUrl(),
+    locale,
+    name: t("siteName"),
+    description: t("home.description", { area }),
+    areaServed: area,
+    socialLinks: config.settings.socialLinks,
+  });
+  return <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonLdText(data) }} />;
+}
 
 const sectionLabel = "text-xs font-semibold uppercase tracking-[0.2em] text-accent";
 
@@ -61,12 +92,22 @@ async function ActCards({ locale }: { locale: Locale }) {
             <ActIcon actId={act.id} />
             <h3 className="mt-4 font-display text-2xl">{name}</h3>
             <p className="mt-3 flex-1 whitespace-pre-line text-text-secondary">{description || placeholder}</p>
-            <Link
-              href={{ pathname: "/book", query: { acts: act.id } }}
-              className="mt-6 inline-flex min-h-12 items-center self-start rounded-button border border-accent px-5 font-semibold text-text hover:bg-accent hover:text-bg"
-            >
-              {t("bookAct", { act: name })}
-            </Link>
+            <div className="mt-6 flex flex-wrap gap-3">
+              {isActPageId(act.id) && (
+                <Link
+                  href={`/${act.id}`}
+                  className="inline-flex min-h-12 items-center rounded-button border border-accent px-5 font-semibold text-text hover:bg-accent hover:text-bg"
+                >
+                  {t("moreAboutAct", { act: name })}
+                </Link>
+              )}
+              <Link
+                href={{ pathname: "/book", query: { acts: act.id } }}
+                className="inline-flex min-h-12 items-center rounded-button border border-divider px-5 text-text hover:border-muted"
+              >
+                {t("bookAct", { act: name })}
+              </Link>
+            </div>
           </li>
         );
       })}
@@ -200,6 +241,10 @@ export default async function HomePage({ params }: PageProps<"/[locale]">) {
 
         <Suspense fallback={null}>
           <LatestReviews locale={locale} />
+        </Suspense>
+
+        <Suspense fallback={null}>
+          <ArtistStructuredData locale={locale} />
         </Suspense>
       </main>
 

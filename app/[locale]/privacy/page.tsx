@@ -11,13 +11,13 @@ import { Suspense, type ReactNode } from "react";
 import { SiteFooter } from "@/components/site-footer";
 import { SiteHeader } from "@/components/site-header";
 import { routing, type Locale } from "@/i18n/routing";
+import { publicPageMetadata } from "@/lib/seo-metadata";
 import { loadSiteConfig } from "@/lib/site-data";
 
 export async function generateMetadata({ params }: PageProps<"/[locale]/privacy">): Promise<Metadata> {
   const { locale } = await params;
   if (!hasLocale(routing.locales, locale)) return {};
-  const t = await getTranslations({ locale, namespace: "Privacy" });
-  return { title: t("metaTitle"), description: t("metaDescription") };
+  return publicPageMetadata(locale, "privacy");
 }
 
 function Section({ id, heading, children }: { id: string; heading: string; children: ReactNode }) {

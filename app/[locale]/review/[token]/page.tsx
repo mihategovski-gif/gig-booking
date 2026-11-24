@@ -16,13 +16,13 @@ import { routing, type Locale } from "@/i18n/routing";
 import { bookingFormatter } from "@/lib/email-templates";
 import type { ReviewLinkState } from "@/lib/reviews";
 import { reviewService } from "@/lib/reviews-data";
+import { privatePageMetadata } from "@/lib/seo-metadata";
 import { loadSiteConfig } from "@/lib/site-data";
 
 export async function generateMetadata({ params }: PageProps<"/[locale]/review/[token]">): Promise<Metadata> {
   const { locale } = await params;
   if (!hasLocale(routing.locales, locale)) return {};
-  const t = await getTranslations({ locale, namespace: "Review" });
-  return { title: t("metaTitle"), description: t("metaDescription"), robots: { index: false, follow: false } };
+  return privatePageMetadata(locale, "review");
 }
 
 function Message({ heading, children, testId }: { heading: string; children: ReactNode; testId: string }) {

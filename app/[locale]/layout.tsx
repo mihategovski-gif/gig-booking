@@ -13,8 +13,10 @@ export function generateStaticParams() {
 export async function generateMetadata({ params }: LayoutProps<"/[locale]">): Promise<Metadata> {
   const { locale } = await params;
   if (!hasLocale(routing.locales, locale)) return {};
-  const t = await getTranslations({ locale, namespace: "Metadata" });
-  return { title: t("title"), description: t("description") };
+  // Only a fallback title (for example on "not found" pages). Each page sets
+  // its own title, description, canonical address and share tags (lib/seo-metadata.ts).
+  const t = await getTranslations({ locale, namespace: "Seo" });
+  return { title: t("siteName") };
 }
 
 export default async function LocaleLayout({ children, params }: LayoutProps<"/[locale]">) {

@@ -18,13 +18,13 @@ import type { BookingStatus } from "@/lib/availability";
 import { normaliseCode, publicBooking, type PublicBooking } from "@/lib/booking-status";
 import { loadPublicBooking } from "@/lib/booking-status-data";
 import { bookingFormatter } from "@/lib/email-templates";
+import { privatePageMetadata } from "@/lib/seo-metadata";
 import { loadSiteConfig } from "@/lib/site-data";
 
 export async function generateMetadata({ params }: PageProps<"/[locale]/booking/[code]">): Promise<Metadata> {
   const { locale } = await params;
   if (!hasLocale(routing.locales, locale)) return {};
-  const t = await getTranslations({ locale, namespace: "Status" });
-  return { title: t("metaTitle"), description: t("metaDescription"), robots: { index: false, follow: false } };
+  return privatePageMetadata(locale, "status");
 }
 
 const PILL: Record<BookingStatus, string> = {
