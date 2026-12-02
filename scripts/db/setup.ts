@@ -2,6 +2,7 @@
 // Safe to run any number of times. Never deletes anything.
 import { createClient, type SupabaseClient, type User } from "@supabase/supabase-js";
 import type pg from "pg";
+import { adminEmailList } from "../../lib/admin-auth";
 import { connectToDatabase, runMigrations, runScript } from "./cli";
 import { describeHost, requireEnv } from "./env";
 
@@ -32,31 +33,43 @@ async function listAllUsers(supabase: SupabaseClient): Promise<User[]> {
   }
 }
 
-async function ensureAdminUser(
+async function ensureAdminUsers(
   supabase: SupabaseClient,
-  adminEmail: string,
+  adminEmails: string[],
   outcomes: Outcome[],
 ): Promise<void> {
   const users = await listAllUsers(supabase);
-  const admin = users.find((u) => (u.email ?? "").trim().toLowerCase() === adminEmail);
+  const admins: User[] = [];
 
-  if (!admin) {
-    const { error } = await supabase.auth.admin.createUser({ email: adminEmail, email_confirm: true });
-    if (error) throw new Error(`Could not create the admin user: ${error.message}`);
-    outcomes.push({ item: "Admin user (ADMIN_EMAIL), confirmed", result: "created" });
-  } else if (!admin.email_confirmed_at) {
-    const { error } = await supabase.auth.admin.updateUserById(admin.id, { email_confirm: true });
-    if (error) throw new Error(`Could not confirm the admin user: ${error.message}`);
-    outcomes.push({ item: "Admin user (ADMIN_EMAIL), confirmed", result: "updated" });
-  } else {
-    outcomes.push({ item: "Admin user (ADMIN_EMAIL), confirmed", result: "already existed" });
+  for (const [i, adminEmail] of adminEmails.entries()) {
+    // Addresses are never printed, only their position in ADMIN_EMAIL.
+    const label =
+      adminEmails.length === 1
+        ? "Admin user (ADMIN_EMAIL), confirmed"
+        : `Admin user ${i + 1} of ${adminEmails.length} (ADMIN_EMAIL), confirmed`;
+    const admin = users.find((u) => (u.email ?? "").trim().toLowerCase() === adminEmail);
+
+    if (!admin) {
+      const { error } = await supabase.auth.admin.createUser({ email: adminEmail, email_confirm: true });
+      if (error) throw new Error(`Could not create admin user ${i + 1}: ${error.message}`);
+      outcomes.push({ item: label, result: "created" });
+      continue;
+    }
+    admins.push(admin);
+    if (!admin.email_confirmed_at) {
+      const { error } = await supabase.auth.admin.updateUserById(admin.id, { email_confirm: true });
+      if (error) throw new Error(`Could not confirm admin user ${i + 1}: ${error.message}`);
+      outcomes.push({ item: label, result: "updated" });
+    } else {
+      outcomes.push({ item: label, result: "already existed" });
+    }
   }
 
-  const others = users.filter((u) => u !== admin).length;
+  const others = users.filter((u) => !admins.includes(u)).length;
   if (others > 0) {
     console.warn(
       `\nWARNING: ${others} other user${others === 1 ? "" : "s"} exist${others === 1 ? "s" : ""} in Supabase Authentication. ` +
-        `Only the admin user should exist. This script never deletes users: check Authentication > Users ` +
+        `Only the admin users should exist. This script never deletes users: check Authentication > Users ` +
         `and make sure "Allow new users to sign up" is off.`,
     );
   }
@@ -121,8 +134,10 @@ async function verifySchemaAndSeed(client: pg.Client, outcomes: Outcome[]): Prom
 runScript(async () => {
   const supabaseUrl = requireEnv("NEXT_PUBLIC_SUPABASE_URL");
   const secretKey = requireEnv("SUPABASE_SECRET_KEY");
-  const adminEmail = requireEnv("ADMIN_EMAIL").trim().toLowerCase();
-  if (!/^[^@\s]+@[^@\s]+$/.test(adminEmail)) throw new Error("ADMIN_EMAIL does not look like an email address.");
+  const adminEmails = adminEmailList(requireEnv("ADMIN_EMAIL"));
+  if (adminEmails.length === 0 || !adminEmails.every((e) => /^[^@\s]+@[^@\s]+$/.test(e))) {
+    throw new Error("ADMIN_EMAIL must be one email address, or several separated by commas.");
+  }
 
   const outcomes: Outcome[] = [];
 
@@ -142,7 +157,7 @@ runScript(async () => {
     const supabase = createClient(supabaseUrl, secretKey, {
       auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
     });
-    await ensureAdminUser(supabase, adminEmail, outcomes);
+    await ensureAdminUsers(supabase, adminEmails, outcomes);
 
     console.log("Step 3/4: storage bucket");
     await ensureGalleryBucket(supabase, outcomes);

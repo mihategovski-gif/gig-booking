@@ -4,10 +4,14 @@ import { readFileSync } from "node:fs";
 import AxeBuilder from "@axe-core/playwright";
 import { expect, type Page } from "@playwright/test";
 import "../../scripts/db/env";
+import { adminEmailList, notificationEmail } from "../../lib/admin-auth";
 import { adminDb } from "../../scripts/bookings/booking-tools";
 import { OUTBOX_FILE } from "./outbox-path";
 
-export const ADMIN_EMAIL = process.env.ADMIN_EMAIL?.trim() ?? "";
+/** The first ADMIN_EMAIL address: the tests sign in with it, and it receives the artist's emails. */
+export const ADMIN_EMAIL = notificationEmail(process.env.ADMIN_EMAIL) ?? "";
+/** Every ADMIN_EMAIL address. */
+export const ADMIN_EMAILS = adminEmailList(process.env.ADMIN_EMAIL);
 /** Only `npm run test:e2e:real-email` sets this. */
 export const REAL_EMAIL = process.env.E2E_REAL_EMAIL === "1";
 /** Against a deployed site there is no outbox: tests that send email are skipped. */

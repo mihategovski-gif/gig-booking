@@ -5,11 +5,13 @@
 import { describe, expect, it } from "vitest";
 import {
   ACCESS_COOKIE,
+  adminEmailList,
   AuthApiError,
   createAuthApi,
   hasAdminAccess,
   isAdminEmail,
   normalizeEmail,
+  notificationEmail,
   PKCE_COOKIE,
   refreshSession,
   REFRESH_COOKIE,
@@ -31,13 +33,13 @@ function token(claims: Record<string, unknown>): string {
 const adminToken = (signedIn = NOW - 3600, exp = NOW + 3600) =>
   token({ email: ADMIN.toLowerCase(), exp, amr: [{ method: "otp", timestamp: signedIn }] });
 
-function loginEnv(options: { clock?: { t: number } } = {}) {
+function loginEnv(options: { clock?: { t: number }; adminEmail?: string } = {}) {
   const clock = options.clock ?? { t: 0 };
   const sent: { email: string; challenge: string; redirectTo: string }[] = [];
   const deferred: (() => Promise<void>)[] = [];
   const logs: string[] = [];
   const deps = {
-    adminEmail: ADMIN,
+    adminEmail: options.adminEmail ?? ADMIN,
     auth: {
       async sendMagicLink(email: string, challenge: string, redirectTo: string) {
         sent.push({ email, challenge, redirectTo });
@@ -88,6 +90,41 @@ describe("admin email comparison (rules 2 and 7)", () => {
   });
 });
 
+describe("several admin addresses in ADMIN_EMAIL (comma-separated)", () => {
+  const TWO = ` ${ADMIN} , Manager@Example.test `;
+
+  it("lists them normalized, in order, without blanks or duplicates", () => {
+    expect(adminEmailList(TWO)).toEqual(["artist@example.test", "manager@example.test"]);
+    expect(adminEmailList("a@b.c,, A@B.C ,")).toEqual(["a@b.c"]);
+    expect(adminEmailList(" , ")).toEqual([]);
+    expect(adminEmailList(undefined)).toEqual([]);
+  });
+  it("lets each of them in, and nothing else", () => {
+    expect(isAdminEmail("artist@example.test", TWO)).toBe(true);
+    expect(isAdminEmail(" MANAGER@example.test", TWO)).toBe(true);
+    expect(isAdminEmail("someone@example.test", TWO)).toBe(false);
+    expect(isAdminEmail(TWO, TWO)).toBe(false); // the whole list is not an address
+    expect(isAdminEmail("", " , ")).toBe(false);
+  });
+  it("sends notifications to the first address only", () => {
+    expect(notificationEmail(TWO)).toBe("artist@example.test");
+    expect(notificationEmail(ADMIN)).toBe("artist@example.test");
+    expect(notificationEmail("")).toBeNull();
+  });
+  it("sends the sign-in link to the address that asked, one per minute per address", async () => {
+    const env = loginEnv({ adminEmail: TWO });
+    await env.login("MANAGER@example.test", "192.0.2.20");
+    await env.login(ADMIN, "192.0.2.21"); // the other admin is not held back by the first
+    await env.login("manager@example.test", "192.0.2.22"); // within the minute: no second link
+    expect(env.sent.map((s) => s.email)).toEqual(["manager@example.test", "artist@example.test"]);
+  });
+  it("accepts a live session of either address", async () => {
+    for (const email of ["artist@example.test", "manager@example.test"]) {
+      expect(await hasAdminAccess(adminToken(), { auth: { userEmail: async () => email }, adminEmail: TWO, nowSeconds: NOW })).toBe(true);
+    }
+  });
+});
+
 describe("POST /api/admin/login (rules 3 to 6)", () => {
   it("a non-admin email sends no email and gets exactly the admin's response", async () => {
     const env = loginEnv();
@@ -109,7 +146,7 @@ describe("POST /api/admin/login (rules 3 to 6)", () => {
     const env = loginEnv();
     await env.login("   ARTIST@example.TEST  ");
     expect(env.sent).toEqual([
-      expect.objectContaining({ email: ADMIN, redirectTo: "https://booking.example.test/admin/auth/callback" }),
+      expect.objectContaining({ email: ADMIN.toLowerCase(), redirectTo: "https://booking.example.test/admin/auth/callback" }),
     ]);
   });
 

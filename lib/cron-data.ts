@@ -1,5 +1,6 @@
 // Real dependencies of the hourly job: Supabase (secret key), Google, Resend.
 import "server-only";
+import { notificationEmail } from "./admin-auth";
 import type { DateTime } from "luxon";
 import { supabaseAdminBookingStore } from "./admin-data";
 import { appUrl, supabaseAvailabilityData, supabaseCalendarStatusStore } from "./availability-data";
@@ -144,7 +145,7 @@ export function hourlyJob(): HourlyJob {
     health: createCalendarHealth({
       store: supabaseCalendarStatusStore,
       sendEmail: (message) => sendEmail(message),
-      adminEmail: process.env.ADMIN_EMAIL?.trim() || null,
+      adminEmail: notificationEmail(process.env.ADMIN_EMAIL),
       appUrl: appUrl(),
       serviceAccountEmail: process.env.GOOGLE_SERVICE_ACCOUNT_EMAIL?.trim() || "",
     }),

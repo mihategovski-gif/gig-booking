@@ -1,6 +1,6 @@
 // npm run email:check
 //
-// Sends one short test email to ADMIN_EMAIL through the same sendEmail() the
+// Sends one short test email to the first ADMIN_EMAIL address through the same sendEmail() the
 // site uses, and says whether Resend accepted it. Prints no addresses or keys.
 //
 // While the sending domain is not verified, Resend delivers only to the address
@@ -8,11 +8,13 @@
 // check reports that, and the artist's notifications will not arrive until the
 // domain is verified.
 import "../db/env";
+import { notificationEmail } from "../../lib/admin-auth";
 import { EmailError, sendEmail } from "../../lib/email";
 import { runScript } from "../db/cli";
 
 runScript(async () => {
-  const to = process.env.ADMIN_EMAIL?.trim();
+  // Notifications go to the first ADMIN_EMAIL address, so that is the one checked.
+  const to = notificationEmail(process.env.ADMIN_EMAIL);
   if (!to) throw new Error("ADMIN_EMAIL is missing or empty in .env.local.");
   const from = process.env.EMAIL_FROM?.trim() ?? "";
   const testSender = /@resend\.dev>?$/i.test(from);

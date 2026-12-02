@@ -1,6 +1,7 @@
 // Real dependencies of the booking service: Supabase (secret key) for the
 // database, Google for the Gigs calendar, Resend for email.
 import "server-only";
+import { notificationEmail } from "./admin-auth";
 import { availabilityService, supabaseAvailabilityData } from "./availability-data";
 import { createBookingService, type BookingService, type BookingStore } from "./bookings";
 import { googleCalendarWriter } from "./calendar";
@@ -69,7 +70,7 @@ export function bookingService(): BookingService {
     calendar: googleCalendarWriter(),
     sendEmail: (message) => sendEmail(message),
     appUrl: (process.env.APP_URL?.trim() || "http://localhost:3000").replace(/\/+$/, ""),
-    adminEmail: process.env.ADMIN_EMAIL?.trim() || null,
+    adminEmail: notificationEmail(process.env.ADMIN_EMAIL),
   });
   return service;
 }

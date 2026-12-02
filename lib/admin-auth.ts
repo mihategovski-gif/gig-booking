@@ -32,10 +32,29 @@ export function normalizeEmail(email: string): string {
   return email.trim().toLowerCase();
 }
 
-/** The only check that decides admin access. An empty ADMIN_EMAIL matches nothing. */
+/**
+ * The admin addresses in ADMIN_EMAIL, which may list several separated by
+ * commas (owner's decision, see README "Decisions"). Normalized, empty entries
+ * dropped, duplicates removed, order kept.
+ */
+export function adminEmailList(adminEmail: string | null | undefined): string[] {
+  const list = (adminEmail ?? "").split(",").map(normalizeEmail).filter((e) => e !== "");
+  return [...new Set(list)];
+}
+
+/** The address that receives the artist's notifications: the first one in ADMIN_EMAIL. */
+export function notificationEmail(adminEmail: string | null | undefined): string | null {
+  return adminEmailList(adminEmail)[0] ?? null;
+}
+
+/**
+ * The only check that decides admin access: the candidate equals one of the
+ * ADMIN_EMAIL addresses. An empty ADMIN_EMAIL matches nothing.
+ */
 export function isAdminEmail(candidate: string | null | undefined, adminEmail: string | null | undefined): boolean {
-  const admin = normalizeEmail(adminEmail ?? "");
-  return admin !== "" && candidate != null && normalizeEmail(candidate) === admin;
+  if (candidate == null) return false;
+  const email = normalizeEmail(candidate);
+  return email !== "" && adminEmailList(adminEmail).includes(email);
 }
 
 // ---------------------------------------------------------------------------
@@ -201,7 +220,7 @@ export async function hasAdminAccess(
   accessToken: string | null | undefined,
   deps: { auth: Pick<AuthApi, "userEmail">; adminEmail: string | null | undefined; nowSeconds?: number },
 ): Promise<boolean> {
-  if (!accessToken || !normalizeEmail(deps.adminEmail ?? "")) return false;
+  if (!accessToken || adminEmailList(deps.adminEmail).length === 0) return false;
   const email = await deps.auth.userEmail(accessToken);
   if (!isAdminEmail(email, deps.adminEmail)) return false;
   return sessionSecondsLeft(accessToken, deps.nowSeconds ?? Date.now() / 1000) > 0;

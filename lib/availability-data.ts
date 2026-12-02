@@ -1,6 +1,7 @@
 // Real data sources for the availability service: Supabase for settings,
 // bookings and blocked periods, Google for calendars.
 import "server-only";
+import { notificationEmail } from "./admin-auth";
 import { DateTime } from "luxon";
 import type { Interval } from "./availability";
 import {
@@ -107,7 +108,7 @@ export function availabilityService(): AvailabilityService {
     health: createCalendarHealth({
       store: supabaseCalendarStatusStore,
       sendEmail: (message) => sendEmail(message),
-      adminEmail: process.env.ADMIN_EMAIL?.trim() || null,
+      adminEmail: notificationEmail(process.env.ADMIN_EMAIL),
       appUrl: appUrl(),
       serviceAccountEmail: process.env.GOOGLE_SERVICE_ACCOUNT_EMAIL?.trim() || "",
     }),

@@ -6,7 +6,7 @@
 import { readdirSync, statSync } from "node:fs";
 import path from "node:path";
 import { expect, test } from "@playwright/test";
-import { ADMIN_EMAIL } from "./helpers";
+import { ADMIN_EMAILS } from "./helpers";
 
 const NEUTRAL = "Ако оваа адреса има пристап, линкот за најава е на пат.";
 
@@ -55,7 +55,8 @@ test("the login form answers the same neutral message and never shows the admin 
   expect(response.status()).toBe(200);
   expect(await response.json()).toEqual({ ok: true });
   await expect(page.getByTestId("login-message")).toContainText(NEUTRAL);
-  if (ADMIN_EMAIL) expect((await page.content()).toLowerCase()).not.toContain(ADMIN_EMAIL.toLowerCase());
+  const html = (await page.content()).toLowerCase();
+  for (const email of ADMIN_EMAILS) expect(html).not.toContain(email);
 });
 
 test("a sign-in link that is not valid goes back to the login page with a message", async ({ page }) => {

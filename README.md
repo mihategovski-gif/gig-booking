@@ -87,7 +87,7 @@ Free times are cached for 60 seconds, so a new calendar event removes the matchi
 
 Emails go out through Resend (`RESEND_API_KEY`, `EMAIL_FROM`). Until the artist's domain is verified in Resend, `EMAIL_FROM` is Resend's test sender (`...@resend.dev`), and Resend then delivers **only to the address of the Resend account itself**. Every other address is refused, including `+tag` variants of it. While testing:
 
-- `ADMIN_EMAIL` should be the Resend account's address, or the artist's "new request" emails are not delivered. `npm run email:check` tells you.
+- The first `ADMIN_EMAIL` address should be the Resend account's address, or the artist's "new request" emails are not delivered. `npm run email:check` tells you.
 - A client email to any other address is not delivered. The booking itself still goes through; the server log says `email (client: request received): not delivered`.
 
 To send to everyone: Resend > Domains > Add domain, add the DNS records it shows, wait for "Verified", then set `EMAIL_FROM` to an address on that domain, for example `Bookings <bookings@your-domain.mk>`.
@@ -98,10 +98,10 @@ Eight end-to-end tests use the real database and Gigs calendar with made-up `exa
 
 ## Admin
 
-The admin area is at `/admin` (http://localhost:3000/admin locally). Only `ADMIN_EMAIL` can sign in, with a link sent by email; there is no password.
+The admin area is at `/admin` (http://localhost:3000/admin locally). Only the addresses in `ADMIN_EMAIL` can sign in, with a link sent by email; there is no password. `ADMIN_EMAIL` holds one address, or several separated by commas (`first@example.com,second@example.com`). The first one receives the artist's notifications. After adding an address, run `npm run db:setup` so it gets a Supabase user, and set the same value on the host.
 
-1. Open `/admin/login`, enter `ADMIN_EMAIL`, press "Испрати линк за најава". The page always says a link is on its way "if this address has access", whatever address is typed: it never reveals which address is the admin's.
-2. Open the email from Supabase (subject "Your Magic Link" by default) **in the same browser** and click the link. It is valid for one hour; only the newest link works. At most one link per minute is sent.
+1. Open `/admin/login`, enter one of the `ADMIN_EMAIL` addresses, press "Испрати линк за најава". The page always says a link is on its way "if this address has access", whatever address is typed: it never reveals which address is the admin's.
+2. Open the email from Supabase (subject "Your Magic Link" by default) **in the same browser** and click the link. It is valid for one hour; only the newest link works. At most one link per minute is sent to each address.
 3. You land on Requests. Sign out with "Одјава" at the bottom of the menu. A session lasts at most 7 days.
 
 Sign-in emails are sent by Supabase (Authentication > Emails), not Resend. Supabase's built-in sender only delivers to the addresses of your Supabase organization's members and sends very few emails per hour; see "Sending sign-in emails with Resend" below to lift both limits.
@@ -373,6 +373,9 @@ Decisions the agent made that the plan does not cover. Newest first.
   - **Adding an act later**: admin Settings can edit, reorder and switch acts off, but not add one (as before). Adding a second act would need a small Settings feature and a plan change for how clients choose it; not built, suggested here.
   - **Tests**: every test that used the removed act was rewritten for piano: buffer tests use piano with longer buffers set in settings (90/60) instead of a second act, and the midnight and clock-change cases (2027-03-27/28, 2027-10-30/31) run for piano with recomputed times. One group was deleted because its whole purpose was the removed `?acts=` preselection: "acts query parameter" (2 tests) in `tests/unit/booking-wizard.test.ts`, replaced by 2 tests of the offered act. New: the migration end state and its guard (`tests/db/migrator.test.ts`), 400 for the removed act in the availability API and enquiry checks, and in `tests/e2e/seo.spec.ts` the 404s, no links to the removed page, the old `?acts=` link, and the API refusal.
   - **Where the word is still found**: git history, the applied migrations `0001_init.sql` and `0011_piano_only.sql`, this entry and the short notes marking older decisions as superseded, and the tests that check the removed act is refused (they must name it).
+
+- 2026-11-30, after milestone 12:
+  - **Two admins** (owner's instruction, a change to plan section 8.2, which allows one address). `ADMIN_EMAIL` may list several addresses separated by commas; each is trimmed and lowercased (`adminEmailList` in `lib/admin-auth.ts`). Any of them can sign in, and the per-request check accepts a session of any of them. Only the **first** address receives the artist's notifications (owner's choice, `notificationEmail`). The sign-in link goes to the address that was typed, and the one-link-per-minute limit applies to each address separately, so one admin cannot hold back the other's link. `db:setup` creates and confirms a Supabase user for each address and still never prints them. A single address works exactly as before.
 
 - 2026-11-24, milestone 12:
   - **Photos are shrunk in the browser before upload** (owner's instruction, fixing the Netlify body limit left from milestone 11). The admin form checks the file's type from its first bytes and its size against the limit in Settings, then draws it upright on a canvas (`createImageBitmap` with the EXIF orientation) of at most 2000 px and re-encodes it, which also drops all metadata. It tries, best first: JPEG stays JPEG at quality 0.9, 0.82, 0.72, 0.6; PNG stays PNG if it fits, else WebP (keeps transparency) at 0.9 to 0.7; WebP stays WebP; JPEG is a last resort only for images with no transparent pixels; then the same at 75 % of the size, down to about 640 px. The first result of at most **3.5 MB** is sent (`UPLOAD_BUDGET_BYTES` in `lib/upload-resize.ts`): with the form around it that is under 4.5 MB, and under Netlify's 6 MB after base64. In practice a camera photo becomes 0.3 to 1.5 MB (the 8 MB test photo: 0.48 MB). Browsers that cannot write WebP (they silently return PNG) skip those steps.

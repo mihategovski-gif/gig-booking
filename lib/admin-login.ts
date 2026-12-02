@@ -7,12 +7,12 @@
 
 import { createHash, randomBytes } from "node:crypto";
 import { z } from "zod";
-import { AuthApiError, isAdminEmail, pkceCookie, type AuthApi, type CookieToSet } from "./admin-auth";
+import { AuthApiError, isAdminEmail, normalizeEmail, pkceCookie, type AuthApi, type CookieToSet } from "./admin-auth";
 import type { RateLimiter } from "./rate-limit";
 
 /** 5 login requests per IP per 15 minutes [DEFAULT]. */
 export const LOGIN_RATE_LIMIT = { limit: 5, windowMs: 15 * 60 * 1000 } as const;
-/** At most one sign-in link per minute to the admin address [DEFAULT]. */
+/** At most one sign-in link per minute to each admin address [DEFAULT]. */
 export const LINK_RATE_LIMIT = { limit: 1, windowMs: 60 * 1000 } as const;
 
 export const NEUTRAL_LOGIN_BODY = { ok: true } as const;
@@ -60,9 +60,10 @@ export function handleAdminLogin(
 
   if (!deps.ipLimiter.hit(input.ip)) return neutral;
   if (!isAdminEmail(parsed.data.email, deps.adminEmail)) return neutral;
-  if (!deps.linkLimiter.hit("admin")) return neutral;
+  // The address as typed, normalized: it is one of the ADMIN_EMAIL addresses.
+  const adminEmail = normalizeEmail(parsed.data.email);
+  if (!deps.linkLimiter.hit(adminEmail)) return neutral;
 
-  const adminEmail = deps.adminEmail!.trim();
   deps.defer(async () => {
     try {
       await deps.auth.sendMagicLink(adminEmail, codeChallenge(verifier), deps.redirectTo);
