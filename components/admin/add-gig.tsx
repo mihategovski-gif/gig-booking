@@ -60,8 +60,10 @@ export function AddGig({
   const router = useRouter();
   const id = useId();
   const dialogRef = useRef<HTMLDialogElement>(null);
+  // While only one act is active (piano), it is chosen already.
+  const onlyAct = acts.length === 1 ? [acts[0].id] : [];
   const empty: Form = {
-    acts: [],
+    acts: onlyAct,
     date: today,
     start: "20:00",
     hours: "2",
@@ -92,7 +94,8 @@ export function AddGig({
   };
 
   function open() {
-    setForm({ ...empty, ...prefill });
+    const merged = { ...empty, ...prefill };
+    setForm(merged.acts.length === 0 ? { ...merged, acts: onlyAct } : merged);
     setError(null);
     setConflicts(null);
     setAdded(null);

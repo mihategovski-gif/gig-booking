@@ -12,14 +12,14 @@ export const SEO_LOCALES: readonly SeoLocale[] = ["mk", "en"];
 export const DEFAULT_LOCALE: SeoLocale = "mk";
 
 /**
- * The acts the plan offers (DJ and Piano only). Act pages exist for these ids;
+ * The act the plan offers (piano only). The act page exists for this id;
  * any other address under /[locale]/ is a real 404. An act switched off in
  * admin has no page and is left out of the sitemap.
  */
-export const ACT_PAGE_IDS = ["dj", "piano"] as const;
+export const ACT_PAGE_IDS = ["piano"] as const;
 export const isActPageId = (id: string): id is (typeof ACT_PAGE_IDS)[number] => (ACT_PAGE_IDS as readonly string[]).includes(id);
 
-/** Public pages without the locale. Act pages (`/dj`, `/piano`) are added from the active acts. */
+/** Public pages without the locale. The act page (`/piano`) is added while the act is active. */
 export const PUBLIC_PATHS = ["/", "/book", "/gallery", "/reviews", "/privacy"] as const;
 
 /**

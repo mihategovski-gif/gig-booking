@@ -18,7 +18,6 @@ import {
 import { handleReviewAction, handleSubmitReview } from "@/lib/reviews-api";
 
 const ACTS = [
-  { id: "dj", nameMk: "Диџеј", nameEn: "DJ" },
   { id: "piano", nameMk: "Пијано", nameEn: "Piano" },
 ];
 const CTX = { appUrl: "https://booking.example.test", zone: "Europe/Skopje", acts: ACTS };
@@ -144,7 +143,7 @@ describe("review emails", () => {
   const gig = {
     code: "K7M2Q9XWTA",
     locale: "en" as const,
-    actIds: ["dj", "piano"],
+    actIds: ["piano"],
     start: DateTime.fromISO("2027-06-12T18:00:00Z", { zone: "utc" }),
     end: DateTime.fromISO("2027-06-12T22:00:00Z", { zone: "utc" }),
     eventType: "Wedding <script>",
@@ -188,13 +187,13 @@ describe("review emails", () => {
       eventType: "Wedding",
       start: gig.start,
       end: gig.end,
-      actIds: ["dj", "piano"],
+      actIds: ["piano"],
     };
     const mail = newReviewArtistEmail(review, CTX);
     expect(mail.subject).toBe("Нова рецензија: 4/5 од Ana P.");
     expect(mail.text).toContain("★★★★☆ (4/5)");
     expect(mail.text).toContain(`${CTX.appUrl}/admin/reviews#review-${review.id}`);
-    expect(mail.text).toContain("Диџеј + Пијано");
+    expect(mail.text).toContain("Пијано");
     expect(mail.html).toContain("Lovely &lt;img src=x onerror=alert(1)&gt;<br>Second line");
     expect(mail.html).not.toContain("<img");
     expect(starsText(0)).toBe("☆☆☆☆☆ (0/5)");

@@ -20,7 +20,7 @@ import { adminDb, appEventsFor, deleteBookingByCode, findBooking, gigsCalendarId
 import { ADMIN_EMAIL, DEPLOYED, expectNoAxeViolations, outboxEmails, readOutbox, signInAsAdmin, takeTurn } from "./helpers";
 
 const CLIENT = (who: string) => `e2e-review-${who.toLowerCase()}@example.com`;
-const REVIEW_TEXT = `A wonderful evening: the piano at dinner, then the DJ until late. (e2e ${randomBytes(3).toString("hex")})`;
+const REVIEW_TEXT = `A wonderful evening: the piano at dinner and late into the night. (e2e ${randomBytes(3).toString("hex")})`;
 const REPLY_TEXT = "Thank you, it was a pleasure to play for you!";
 
 test.skip(DEPLOYED, "Needs the test server's CRON_SECRET and outbox");
@@ -54,7 +54,7 @@ async function insertPast(who: string, status: "accepted" | "cancelled" | "decli
     .select("id")
     .single();
   if (error || !data) throw new Error(`Could not insert a test booking: ${error?.message}`);
-  const acts = await adminDb().from("booking_acts").insert([{ booking_id: data.id, act_id: "piano" }, { booking_id: data.id, act_id: "dj" }]);
+  const acts = await adminDb().from("booking_acts").insert([{ booking_id: data.id, act_id: "piano" }]);
   if (acts.error) throw new Error(`Could not insert the acts: ${acts.error.message}`);
   return { id: String(data.id), code };
 }
@@ -170,11 +170,11 @@ test("a review is sent once from a valid link for a past accepted gig and shows 
     // --- The client leaves a review from A's link -------------------------------------------------
     const info = await request.get(`/api/review/${tokenA}`);
     expect(info.status()).toBe(200);
-    expect(await info.json()).toMatchObject({ displayName: "Ana T.", gig: { acts: ["dj", "piano"], eventType: "Automated test" } });
+    expect(await info.json()).toMatchObject({ displayName: "Ana T.", gig: { acts: ["piano"], eventType: "Automated test" } });
 
     await page.goto(pathA);
     await expect(page.getByRole("heading", { level: 1 })).toHaveText("How was your event?");
-    await expect(page.getByTestId("review-gig")).toContainText("DJ + Piano");
+    await expect(page.getByTestId("review-gig")).toContainText("Piano");
     await expect(page.getByLabel("Name shown with your review")).toHaveValue("Ana T.");
     await expectNoAxeViolations(page);
     // Sending with nothing chosen points at the missing fields.
@@ -234,20 +234,20 @@ test("a review is sent once from a valid link for a past accepted gig and shows 
     await page.goto("/en/reviews");
     await expect(reviewCards(page)).toHaveCount(1);
     await expect(reviewCards(page)).toContainText("Ana T.");
-    await expect(reviewCards(page)).toContainText("Automated test · DJ + Piano");
+    await expect(reviewCards(page)).toContainText("Automated test · Piano");
     await expect(reviewCards(page).getByRole("img", { name: "5 out of 5 stars" })).toBeVisible();
     await expect(page.getByTestId("review-stats")).toBeVisible();
     await expect(page.getByTestId("social-strip")).toBeVisible();
     await expect(reviewCards(page)).not.toContainText(CLIENT("A"));
     await expectNoAxeViolations(page);
     await page.goto("/mk/reviews");
-    await expect(reviewCards(page)).toContainText("Диџеј + Пијано");
+    await expect(reviewCards(page)).toContainText("Пијано");
     await page.goto("/en");
     await expect(page.getByTestId("home-reviews").getByText(REVIEW_TEXT)).toBeVisible();
     await expectNoAxeViolations(page);
     const api = (await (await request.get("/api/reviews")).json()) as { stats: { count: number }; reviews: Record<string, unknown>[] };
     const mine = api.reviews.find((r) => r.body === REVIEW_TEXT)!;
-    expect(mine).toMatchObject({ rating: 5, displayName: "Ana T.", eventType: "Automated test", acts: ["dj", "piano"], artistReply: null });
+    expect(mine).toMatchObject({ rating: 5, displayName: "Ana T.", eventType: "Automated test", acts: ["piano"], artistReply: null });
     expect(Object.keys(mine).sort()).toEqual(["acts", "artistReply", "body", "displayName", "eventType", "gigMonth", "id", "rating"]);
     expect(api.stats.count).toBeGreaterThanOrEqual(1);
 

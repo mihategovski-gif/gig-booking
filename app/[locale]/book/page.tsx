@@ -13,7 +13,7 @@ import { SiteHeader } from "@/components/site-header";
 import { routing, type Locale } from "@/i18n/routing";
 import { supabaseAvailabilityData } from "@/lib/availability-data";
 import { publicPageMetadata } from "@/lib/seo-metadata";
-import { parseActsParam, toPublicBookingConfig, type PublicBookingConfig } from "@/lib/booking-wizard";
+import { toPublicBookingConfig, type PublicBookingConfig } from "@/lib/booking-wizard";
 
 export async function generateMetadata({ params }: PageProps<"/[locale]/book">): Promise<Metadata> {
   const { locale } = await params;
@@ -21,7 +21,7 @@ export async function generateMetadata({ params }: PageProps<"/[locale]/book">):
   return publicPageMetadata(locale, "book");
 }
 
-export default async function BookPage({ params, searchParams }: PageProps<"/[locale]/book">) {
+export default async function BookPage({ params }: PageProps<"/[locale]/book">) {
   const { locale } = await params;
   if (!hasLocale(routing.locales, locale)) notFound();
   setRequestLocale(locale);
@@ -35,7 +35,7 @@ export default async function BookPage({ params, searchParams }: PageProps<"/[lo
         <h1 className="mt-3 font-display text-3xl leading-tight sm:text-5xl">{t("heading")}</h1>
         <p className="mt-3 max-w-2xl text-text-secondary">{t("intro")}</p>
         <Suspense fallback={<p className="mt-8 text-text-secondary">{t("loadingDates")}</p>}>
-          <WizardLoader locale={locale} searchParams={searchParams} />
+          <WizardLoader locale={locale} />
         </Suspense>
       </main>
       <SiteFooter locale={locale} />
@@ -43,14 +43,8 @@ export default async function BookPage({ params, searchParams }: PageProps<"/[lo
   );
 }
 
-async function WizardLoader({
-  locale,
-  searchParams,
-}: {
-  locale: Locale;
-  searchParams: PageProps<"/[locale]/book">["searchParams"];
-}) {
-  const sp = await searchParams;
+/** The page takes no query parameters: there is no act to preselect (piano only). */
+async function WizardLoader({ locale }: { locale: Locale }) {
   await connection();
   const t = await getTranslations({ locale, namespace: "Book" });
 
@@ -66,6 +60,14 @@ async function WizardLoader({
     );
   }
 
-  const preselected = parseActsParam(sp.acts, config.acts.map((a) => a.id));
-  return <BookingWizard config={config} locale={locale} initialActs={preselected} />;
+  if (!config.act) {
+    // No active act in admin Settings: nothing can be booked, so say so instead of an empty calendar.
+    console.error("book page: no active act in settings");
+    return (
+      <p role="alert" className="mt-8 rounded-card border border-divider bg-surface p-6 text-text-secondary">
+        {t("loadError")}
+      </p>
+    );
+  }
+  return <BookingWizard config={config} act={config.act} locale={locale} />;
 }

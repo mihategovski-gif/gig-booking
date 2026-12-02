@@ -38,19 +38,22 @@ test("a client completes a booking request", async ({ page }) => {
     await route.fulfill({ status: 201, json: { code: FAKE_CODE, statusUrl: `/mk/booking/${FAKE_CODE}` } });
   });
 
-  await page.goto("/mk/book?acts=dj");
+  await page.goto("/mk/book");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Резервирај термин");
 
-  // ?acts=dj preselects the DJ only.
-  await expect(page.getByRole("button", { name: /Диџеј/ })).toHaveAttribute("aria-pressed", "true");
-  await expect(page.getByRole("button", { name: /Пијано/ })).toHaveAttribute("aria-pressed", "false");
+  // Piano only: no choice of act, the wizard starts with the length.
+  await expect(page.getByRole("heading", { level: 2 }).first()).toContainText("Траење на свирката");
+  await expect(page.locator("button[aria-pressed]").filter({ hasText: /Пијано/ })).toHaveCount(0);
   await expect(page.getByTestId("hours")).toHaveText("4 ч.");
   const continueButton = page.getByRole("button", { name: "Продолжи со вашите податоци" });
   await expect(continueButton).toBeDisabled();
 
-  // Add piano: the month is read again for DJ + piano.
-  await page.getByRole("button", { name: /Пијано/ }).click();
-  const dates = await findMonthWithFreeDate(page, "4", "dj,piano");
+  // Changing the length reads the month again; back to 4 hours.
+  await page.getByRole("button", { name: "Подолго" }).click();
+  await expect(page.getByTestId("hours")).toHaveText("4,5 ч.");
+  await page.getByRole("button", { name: "Пократко" }).click();
+  await expect(page.getByTestId("hours")).toHaveText("4 ч.");
+  const dates = await findMonthWithFreeDate(page, "4", "piano");
   expect(hydrationErrors).toEqual([]);
 
   // The month view marks exactly the dates the API calls free; the rest are not buttons.
@@ -79,7 +82,8 @@ test("a client completes a booking request", async ({ page }) => {
 
   // Details step.
   await expect(page.getByRole("heading", { name: "Вашите податоци" })).toBeFocused();
-  await expect(page.getByTestId("booking-summary")).toContainText("Диџеј + Пијано · 4 ч.");
+  await expect(page.getByTestId("booking-summary")).toContainText(`4 ч. · `);
+  await expect(page.getByTestId("booking-summary")).toContainText(label);
 
   // Sending an empty form marks the missing fields and sends nothing.
   await page.getByRole("button", { name: "Испрати барање за резервација" }).click();
@@ -99,7 +103,7 @@ test("a client completes a booking request", async ({ page }) => {
 
   await expect(page).toHaveURL(new RegExp(`/mk/booking/${FAKE_CODE}$`));
   expect(sent).toMatchObject({
-    acts: ["dj", "piano"],
+    acts: ["piano"],
     hours: 4,
     start,
     clientName: "Ана Петровска",
@@ -118,8 +122,8 @@ test("a client completes a booking request", async ({ page }) => {
 test("a time taken meanwhile sends the client back to choose again", async ({ page }) => {
   await page.route("**/api/bookings", (route) => route.fulfill({ status: 409, json: { error: "slot_taken" } }));
 
-  await page.goto("/en/book?acts=piano");
-  await expect(page.getByRole("button", { name: /Piano/ })).toHaveAttribute("aria-pressed", "true");
+  await page.goto("/en/book");
+  await expect(page.getByRole("heading", { level: 2 }).first()).toContainText("Length of the gig");
   const calendar = page.getByTestId("month-calendar");
   for (let i = 0; i < 4; i++) {
     await expect(calendar).toHaveAttribute("data-state", "ready", { timeout: 30_000 });
@@ -149,7 +153,7 @@ test("a time taken meanwhile sends the client back to choose again", async ({ pa
 });
 
 test("unavailable dates cannot be focused", async ({ page }) => {
-  await page.goto("/mk/book?acts=dj");
+  await page.goto("/mk/book");
   const calendar = page.getByTestId("month-calendar");
   await expect(calendar).toHaveAttribute("data-state", "ready", { timeout: 30_000 });
   // Today is never bookable (48 hours' notice), so it is shown as unavailable.

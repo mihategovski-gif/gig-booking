@@ -82,7 +82,7 @@ function memoryBucket(events: string[]) {
 const fields = (over: Partial<GalleryFields> = {}): GalleryFields => ({
   captionMk: "Свадба на езерото",
   captionEn: "Wedding by the lake",
-  actId: "dj",
+  actId: "piano",
   eventType: "wedding",
   sortOrder: 0,
   isPublished: true,
@@ -145,7 +145,7 @@ describe.skipIf(!available)("gallery (integration)", () => {
   it("a photo is stored without metadata and saved with its size; deleting removes the row, then the file", async () => {
     const r = await service.uploadPhoto({ bytes: await jpegWithLocation() }, fields());
     if (!r.ok) throw new Error(r.error);
-    expect(r.item).toMatchObject({ kind: "image", imageWidth: 2000, imageHeight: 1333, isPublished: true, actId: "dj", eventType: "wedding" });
+    expect(r.item).toMatchObject({ kind: "image", imageWidth: 2000, imageHeight: 1333, isPublished: true, actId: "piano", eventType: "wedding" });
     const { rows } = await t.db.query<Row>("select image_path, image_width, image_height, video_url from gallery_items");
     expect(rows).toEqual([{ image_path: r.item.imagePath, image_width: 2000, image_height: 1333, video_url: null }]);
     expect((await metadataOf(bucket.files.get(r.item.imagePath!)!)).exif).toBeUndefined();

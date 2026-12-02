@@ -1,7 +1,7 @@
 // Home page (plan section 9.1): top bar, hero with "Check availability" and
-// "Hear the acts", a media area for the hero video, the two act cards, the
-// first six published gallery items, the newest approved reviews, footer. Act
-// cards link to the act pages and to the booking page with the act chosen.
+// "Hear the piano", a media area for the hero video, the card of the act
+// offered (piano), the first six published gallery items, the newest approved
+// reviews, footer. The act card links to the act page and to the booking page.
 // Structured data (JSON-LD) describes the artist (plan section 22).
 import type { Metadata } from "next";
 import { DateTime } from "luxon";
@@ -82,11 +82,11 @@ async function ActCards({ locale }: { locale: Locale }) {
     return <p className="mt-8 text-text-secondary">{t("actsLoadError")}</p>;
   }
   return (
-    <ul className="mt-8 grid gap-6 md:grid-cols-2">
+    <ul className="mt-8 grid max-w-3xl gap-6">
       {acts.map((act) => {
         const name = locale === "mk" ? act.nameMk : act.nameEn;
         const description = (locale === "mk" ? act.descriptionMk : act.descriptionEn).trim();
-        const placeholder = t(act.id === "dj" || act.id === "piano" ? `actDescription.${act.id}` : "actDescription.other");
+        const placeholder = t(act.id === "piano" ? `actDescription.${act.id}` : "actDescription.other");
         return (
           <li key={act.id} className="flex flex-col rounded-card border border-divider bg-surface p-6">
             <ActIcon actId={act.id} />
@@ -102,7 +102,7 @@ async function ActCards({ locale }: { locale: Locale }) {
                 </Link>
               )}
               <Link
-                href={{ pathname: "/book", query: { acts: act.id } }}
+                href="/book"
                 className="inline-flex min-h-12 items-center rounded-button border border-divider px-5 text-text hover:border-muted"
               >
                 {t("bookAct", { act: name })}
@@ -211,7 +211,7 @@ export default async function HomePage({ params }: PageProps<"/[locale]">) {
                 {t("checkAvailability")}
               </Link>
               <a href="#acts" className="inline-flex min-h-12 items-center rounded-button border border-divider px-6 text-text hover:border-muted">
-                {t("hearTheActs")}
+                {t("hearThePiano")}
               </a>
             </div>
           </div>

@@ -237,7 +237,7 @@ export interface BookingEventInput {
   bookingId: string;
   /** false: tentative, title starts with "PENDING · ". true: confirmed. */
   confirmed: boolean;
-  /** Title after the PENDING prefix, e.g. "Диџеј + Пијано · Свадба". */
+  /** Title after the PENDING prefix, e.g. "Пијано · Свадба". */
   title: string;
   start: DateTime;
   end: DateTime;

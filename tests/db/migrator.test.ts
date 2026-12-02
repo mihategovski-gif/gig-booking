@@ -87,7 +87,46 @@ describe.skipIf(!available)("migration runner", () => {
       expect(await tableExists(table), table).toBe(true);
     }
     expect((await t.db.query("select * from bookable_hours")).rows).toHaveLength(7);
-    expect((await t.db.query<{ id: string }>("select id from acts order by id")).rows.map((r) => r.id)).toEqual(["dj", "piano"]);
+    // 0001 (applied before the piano-only scope change) seeds two acts; 0011 removes the other one.
+    const seeded = (await t.db.query<{ id: string }>("select id from acts order by id")).rows.map((r) => r.id);
+    expect(seeded).toHaveLength(2);
+    expect(seeded).toContain("piano");
+  });
+
+  /** Copies the real migration files whose names pass `keep` into the test folder. */
+  async function copyReal(keep: (file: string) => boolean) {
+    const { readdir } = await import("node:fs/promises");
+    for (const f of (await readdir(MIGRATIONS)).filter((f) => f.endsWith(".sql") && keep(f)).sort()) {
+      await writeFile(path.join(dir, f), await readFile(path.join(MIGRATIONS, f), "utf8"));
+    }
+  }
+
+  it("all real migrations end with piano as the only act (0011_piano_only.sql)", async () => {
+    await copyReal(() => true);
+    const result = await migrate(t.db, dir, { schema: t.schema });
+    expect(result.applied.at(-1)).toBe("0011_piano_only.sql");
+    const { rows } = await t.db.query<{ id: string; is_active: boolean; sort_order: number }>(
+      "select id, is_active, sort_order from acts order by id",
+    );
+    expect(rows).toEqual([{ id: "piano", is_active: true, sort_order: 1 }]);
+  });
+
+  it("0011_piano_only.sql refuses to run while a booking includes the removed act, and changes nothing", async () => {
+    await copyReal((f) => f < "0011");
+    await migrate(t.db, dir, { schema: t.schema });
+    const { rows } = await t.db.query<{ id: string }>(
+      `insert into bookings (code, starts_at, ends_at, block_range, expires_at, client_name, email, phone, event_type, venue_name, venue_address)
+       values ('MIGRATE001', '2027-06-12T18:00Z', '2027-06-12T22:00Z', '[2027-06-12T16:30Z,2027-06-12T23:00Z)', '2027-06-01T00:00Z',
+               'Ana', 'ana@example.com', '070000000', 'Wedding', 'Hotel', 'Quay 1')
+       returning id`,
+    );
+    await t.db.query("insert into booking_acts (booking_id, act_id) values ($1, 'dj')", [rows[0].id]);
+
+    await copyReal((f) => f.startsWith("0011"));
+    await expect(migrate(t.db, dir, { schema: t.schema })).rejects.toThrow(/Some bookings include the act/);
+    expect(await recorded()).not.toContain("0011_piano_only.sql");
+    expect((await t.db.query("select * from acts")).rows).toHaveLength(2);
+    expect((await t.db.query("select * from booking_acts")).rows).toHaveLength(1);
   });
 
   it("applies 0002_api_role_grants.sql without the Supabase roles", async () => {

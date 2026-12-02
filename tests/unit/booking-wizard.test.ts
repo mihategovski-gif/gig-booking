@@ -6,7 +6,7 @@ import {
   defaultHours,
   hourOptions,
   monthGrid,
-  parseActsParam,
+  offeredAct,
   toPublicBookingConfig,
 } from "@/lib/booking-wizard";
 import type { AvailabilityConfig } from "@/lib/availability-service";
@@ -33,20 +33,17 @@ const config: AvailabilityConfig = {
   },
   bookableHours: [],
   acts: [
-    { id: "piano", nameMk: "Пијано", nameEn: "Piano", descriptionMk: "", descriptionEn: "", setupMin: 30, teardownMin: 15, isActive: true, sortOrder: 2 },
-    { id: "dj", nameMk: "Диџеј", nameEn: "DJ", descriptionMk: "", descriptionEn: "", setupMin: 90, teardownMin: 60, isActive: true, sortOrder: 1 },
+    { id: "piano", nameMk: "Пијано", nameEn: "Piano", descriptionMk: "", descriptionEn: "", setupMin: 30, teardownMin: 15, isActive: true, sortOrder: 1 },
     { id: "sax", nameMk: "Саксофон", nameEn: "Sax", descriptionMk: "", descriptionEn: "", setupMin: 0, teardownMin: 0, isActive: false, sortOrder: 3 },
   ],
 };
 
 describe("public booking config", () => {
-  it("contains only active acts in order, named for the locale, and no private settings", () => {
+  it("contains the offered act named for the locale, and no private settings", () => {
     const now = DateTime.fromISO("2026-11-18T23:30:00Z"); // 00:30 on the 19th in Skopje
     const pub = toPublicBookingConfig(config, "mk", now);
-    expect(pub.acts).toEqual([
-      { id: "dj", name: "Диџеј" },
-      { id: "piano", name: "Пијано" },
-    ]);
+    expect(pub.act).toEqual({ id: "piano", name: "Пијано" });
+    expect(toPublicBookingConfig(config, "en", now).act).toEqual({ id: "piano", name: "Piano" });
     expect(pub.firstDate).toBe("2026-11-19");
     expect(pub.lastDate).toBe("2028-05-12");
     expect(pub.hourOptions[0]).toBe(1);
@@ -70,16 +67,17 @@ describe("public booking config", () => {
   });
 });
 
-describe("acts query parameter", () => {
-  const ids = ["dj", "piano"];
-  it("preselects known acts in the acts' order", () => {
-    expect(parseActsParam("dj", ids)).toEqual(["dj"]);
-    expect(parseActsParam("piano,dj", ids)).toEqual(["dj", "piano"]);
-    expect(parseActsParam(["piano", "dj"], ids)).toEqual(["dj", "piano"]);
+describe("offered act (piano only, no choice of act)", () => {
+  it("is the first active act in settings order", () => {
+    expect(offeredAct(config.acts)?.id).toBe("piano");
+    // An inactive act is never offered, even when it comes first.
+    const saxFirst = config.acts.map((a) => (a.id === "sax" ? { ...a, sortOrder: 0 } : a));
+    expect(offeredAct(saxFirst)?.id).toBe("piano");
   });
-  it("ignores unknown or missing values", () => {
-    expect(parseActsParam("drums", ids)).toEqual([]);
-    expect(parseActsParam(undefined, ids)).toEqual([]);
+  it("is null when no act is active, so the book page offers nothing", () => {
+    const none = config.acts.map((a) => ({ ...a, isActive: false }));
+    expect(offeredAct(none)).toBeNull();
+    expect(toPublicBookingConfig({ ...config, acts: none }, "mk", DateTime.fromISO("2026-11-18T12:00:00Z")).act).toBeNull();
   });
 });
 
@@ -104,7 +102,7 @@ describe("month grid", () => {
 
 describe("booking request schema", () => {
   const valid = {
-    acts: ["dj", "piano"],
+    acts: ["piano"],
     hours: 4,
     start: "2027-06-12T18:00:00Z",
     clientName: "Ана Петровска",
@@ -142,7 +140,7 @@ describe("booking request schema", () => {
 
   it("refuses no acts, repeated acts and a local start time", () => {
     expect(bookingRequestSchema.safeParse({ ...valid, acts: [] }).success).toBe(false);
-    expect(bookingRequestSchema.safeParse({ ...valid, acts: ["dj", "dj"] }).success).toBe(false);
+    expect(bookingRequestSchema.safeParse({ ...valid, acts: ["piano", "piano"] }).success).toBe(false);
     expect(bookingRequestSchema.safeParse({ ...valid, start: "2027-06-12T20:00:00+02:00" }).success).toBe(false);
   });
 

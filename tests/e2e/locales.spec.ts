@@ -10,13 +10,13 @@ test("/ redirects to /mk", async ({ page }) => {
 test("/mk renders in Macedonian", async ({ page }) => {
   await page.goto("/mk");
   await expect(page.locator("html")).toHaveAttribute("lang", "mk");
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Диџеј и пијано. Еден уметник.");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Пијано во живо за вашиот настан.");
 });
 
 test("/en renders in English", async ({ page }) => {
   await page.goto("/en");
   await expect(page.locator("html")).toHaveAttribute("lang", "en");
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("DJ and piano. One artist.");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Live piano for your event.");
 });
 
 test("language switch goes from /mk to /en", async ({ page }) => {

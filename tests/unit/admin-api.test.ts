@@ -15,8 +15,7 @@ import { outboxFile } from "@/lib/email";
 const ID = "6f1c2a8e-3b4d-4e5f-8a9b-0c1d2e3f4a5b";
 const ZONE = "Europe/Skopje";
 const ACTS = [
-  { id: "dj", nameMk: "Диџеј", nameEn: "DJ", descriptionMk: "", descriptionEn: "", setupMin: 90, teardownMin: 60, isActive: true, sortOrder: 1 },
-  { id: "piano", nameMk: "Пијано", nameEn: "Piano", descriptionMk: "", descriptionEn: "", setupMin: 30, teardownMin: 15, isActive: true, sortOrder: 2 },
+  { id: "piano", nameMk: "Пијано", nameEn: "Piano", descriptionMk: "", descriptionEn: "", setupMin: 30, teardownMin: 15, isActive: true, sortOrder: 1 },
 ];
 const NOW = DateTime.fromISO("2027-06-01T10:00:00Z", { zone: "utc" });
 
@@ -28,7 +27,7 @@ function booking(overrides: Partial<AdminBooking> = {}): AdminBooking {
     status: "pending",
     source: "web",
     locale: "en",
-    actIds: ["dj", "piano"],
+    actIds: ["piano"],
     start,
     end: start.plus({ hours: 4 }),
     blockRange: { start: start.minus({ minutes: 90 }), end: start.plus({ hours: 5 }) },
@@ -145,7 +144,7 @@ describe("settings validation", () => {
     const args = updateSettingsArgs(parsed);
     expect(args.p_settings).toMatchObject({ timezone: ZONE, min_notice_hours: 48, social_links: { Instagram: "https://instagram.com/a" } });
     expect(args.p_hours[0]).toEqual({ weekday: 1, opens_at: "10:00", closes_at: "02:00", is_closed: false });
-    expect(args.p_acts.map((a) => a.id)).toEqual(["dj", "piano"]);
+    expect(args.p_acts.map((a) => a.id)).toEqual(["piano"]);
   });
 
   it("refuses a Gigs calendar that is also a blocking calendar (the site must never write to a blocking calendar)", () => {
@@ -206,7 +205,7 @@ describe("admin display", () => {
   it("a request card's text, in Macedonian, in the artist's timezone", () => {
     const v = bookingView(booking(), { zone: ZONE, acts: ACTS }, NOW);
     expect(v.timeLabel).toBe("20:00 – 00:00");
-    expect(v.actsLabel).toBe("Диџеј + Пијано");
+    expect(v.actsLabel).toBe("Пијано");
     expect(v.statusLabel).toBe("Чека одговор");
     expect(v.expiryLabel).toBe("истекува за 2 д 5 ч");
     expect(v.localDate).toBe("2027-06-12");

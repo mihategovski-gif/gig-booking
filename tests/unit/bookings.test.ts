@@ -32,7 +32,7 @@ describe("holdExpiresAt (edge case 2)", () => {
 describe("bookingEventResource", () => {
   const input = {
     bookingId: "b-1",
-    title: "Диџеј + Пијано · Свадба",
+    title: "Пијано · Свадба",
     start: utc("2027-06-12T18:00:00Z"),
     end: utc("2027-06-12T22:00:00Z"),
     zone: "Europe/Skopje",
@@ -41,7 +41,7 @@ describe("bookingEventResource", () => {
   };
   it("a pending booking is a tentative event titled PENDING · <acts> · <event type>", () => {
     const e = bookingEventResource({ ...input, confirmed: false });
-    expect(e.summary).toBe("PENDING · Диџеј + Пијано · Свадба");
+    expect(e.summary).toBe("PENDING · Пијано · Свадба");
     expect(e.status).toBe("tentative");
     expect(e.transparency).toBe("opaque");
     expect(e.start).toEqual({ dateTime: "2027-06-12T20:00:00+02:00", timeZone: "Europe/Skopje" });
@@ -51,7 +51,7 @@ describe("bookingEventResource", () => {
   });
   it("a confirmed booking drops the prefix", () => {
     const e = bookingEventResource({ ...input, confirmed: true });
-    expect(e.summary).toBe("Диџеј + Пијано · Свадба");
+    expect(e.summary).toBe("Пијано · Свадба");
     expect(e.status).toBe("confirmed");
   });
 });
@@ -61,7 +61,7 @@ describe("googleCalendarWriter", () => {
     return { events: { insert: vi.fn(overrides.insert), delete: vi.fn(overrides.delete) } } as unknown as calendar_v3.Calendar;
   }
   const input = {
-    bookingId: "b-1", confirmed: false, title: "DJ · Party", start: utc("2027-06-12T18:00:00Z"),
+    bookingId: "b-1", confirmed: false, title: "Пијано · Party", start: utc("2027-06-12T18:00:00Z"),
     end: utc("2027-06-12T20:00:00Z"), zone: "Europe/Skopje", location: "", description: "",
   };
 
@@ -113,7 +113,7 @@ describe("rate limit", () => {
 
 describe("POST /api/bookings handler", () => {
   const valid = {
-    acts: ["dj"],
+    acts: ["piano"],
     hours: 4,
     start: "2027-06-12T18:00:00Z",
     clientName: "Ana Petrovska",
@@ -141,7 +141,7 @@ describe("POST /api/bookings handler", () => {
   it("201 with the code and status URL", async () => {
     const { call, service } = setup();
     expect(await call(valid)).toEqual({ status: 201, body: { code: "K7M2Q9XWTA", statusUrl: "/en/booking/K7M2Q9XWTA" } });
-    expect(service.createRequest).toHaveBeenCalledWith(expect.objectContaining({ email: "ana@example.com", acts: ["dj"] }));
+    expect(service.createRequest).toHaveBeenCalledWith(expect.objectContaining({ email: "ana@example.com", acts: ["piano"] }));
   });
 
   it("a filled honeypot gets a fake 201 and nothing is created or counted", async () => {

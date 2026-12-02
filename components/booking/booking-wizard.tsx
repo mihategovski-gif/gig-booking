@@ -1,10 +1,11 @@
 "use client";
 
-// Booking wizard (plan section 9.2): acts and length, date, start time, a
-// summary bar, then the details form. Free dates and times come from
-// GET /api/availability; the request goes to POST /api/bookings. The link
-// under the calendar opens the "ask anyway" enquiry form (section 23) with the
-// acts and length chosen so far.
+// Booking wizard (plan section 9.2): length, date, start time, a summary bar,
+// then the details form. There is no choice of act: every request is for the
+// offered act (piano). Free dates and times come from GET /api/availability;
+// the request goes to POST /api/bookings. The link under the calendar opens
+// the "ask anyway" enquiry form (section 23) with the length and date chosen
+// so far.
 
 import { DateTime } from "luxon";
 import { useRouter } from "next/navigation";
@@ -43,17 +44,17 @@ function statusPath(body: { code?: unknown; statusUrl?: unknown }, locale: Local
 
 export function BookingWizard({
   config,
+  act,
   locale,
-  initialActs,
 }: {
   config: PublicBookingConfig;
+  /** The offered act (piano), sent with every request. */
+  act: { id: string; name: string };
   locale: Locale;
-  initialActs: string[];
 }) {
   const t = useTranslations("Book");
   const router = useRouter();
 
-  const [acts, setActs] = useState<string[]>(initialActs);
   const [hours, setHours] = useState(config.defaultHours);
   const firstMonth = config.firstDate.slice(0, 7);
   const lastMonth = config.lastDate.slice(0, 7);
@@ -73,14 +74,13 @@ export function BookingWizard({
   const timePanelRef = useRef<HTMLHeadingElement>(null);
   const detailsHeadingRef = useRef<HTMLHeadingElement>(null);
 
-  const actsParam = acts.join(",");
+  const actsParam = act.id;
   const hoursParam = String(hours);
 
   // --- month availability -------------------------------------------------
-  const monthKey = acts.length > 0 ? `${month}|${hoursParam}|${actsParam}|${reload}` : null;
+  const monthKey = `${month}|${hoursParam}|${actsParam}|${reload}`;
   const [monthResult, setMonthResult] = useState<Loaded<Record<string, boolean>>>(null);
   useEffect(() => {
-    if (!monthKey) return;
     const ctrl = new AbortController();
     const q = new URLSearchParams({ month, hours: hoursParam, acts: actsParam });
     getJson<{ dates: Record<string, boolean> }>(`/api/availability?${q}`, ctrl.signal)
@@ -91,9 +91,8 @@ export function BookingWizard({
     return () => ctrl.abort();
   }, [monthKey, month, hoursParam, actsParam]);
 
-  const monthState: "noActs" | "loading" | "error" | "ready" = !monthKey
-    ? "noActs"
-    : monthResult?.key !== monthKey
+  const monthState: "loading" | "error" | "ready" =
+    monthResult?.key !== monthKey
       ? "loading"
       : monthResult.error
         ? "error"
@@ -101,7 +100,7 @@ export function BookingWizard({
   const freeDates = monthState === "ready" ? (monthResult?.data ?? {}) : {};
 
   // --- slots for the chosen date --------------------------------------------
-  const slotsKey = acts.length > 0 && selectedDate ? `${selectedDate}|${hoursParam}|${actsParam}|${reload}` : null;
+  const slotsKey = selectedDate ? `${selectedDate}|${hoursParam}|${actsParam}|${reload}` : null;
   const [slotsResult, setSlotsResult] = useState<Loaded<Slot[]>>(null);
   useEffect(() => {
     if (!slotsKey || !selectedDate) return;
@@ -125,7 +124,7 @@ export function BookingWizard({
   const slots = slotsState === "ready" ? (slotsResult?.data ?? []) : [];
   // A chosen time that is no longer offered simply stops being chosen.
   const selectedSlot = slots.find((s) => s.start === selectedStart) ?? null;
-  const complete = acts.length > 0 && selectedDate !== null && selectedSlot !== null;
+  const complete = selectedDate !== null && selectedSlot !== null;
 
   useEffect(() => {
     if (notice) timePanelRef.current?.focus();
@@ -144,23 +143,12 @@ export function BookingWizard({
     return c("dateLong", { weekday: c(`weekdaysLong.${d.weekday}`), day: d.day, month: c(`months.${d.month}`), year: d.year });
   };
   const monthTitle = (m: string) => c("monthYear", { month: c(`months.${Number(m.slice(5))}`), year: m.slice(0, 4) });
-  const actNames = config.acts.filter((a) => acts.includes(a.id)).map((a) => a.name);
-
-  const summaryParts: string[] = [];
-  if (actNames.length > 0) summaryParts.push(actNames.join(" + "), hoursText(hours));
+  const summaryParts: string[] = [hoursText(hours)];
   if (selectedDate) summaryParts.push(longDate(selectedDate));
   if (selectedSlot) summaryParts.push(selectedSlot.label);
-  const summary = summaryParts.length > 0 ? summaryParts.join(" · ") : t("summaryEmpty");
+  const summary = summaryParts.join(" · ");
 
   // --- handlers ---------------------------------------------------------------
-  function toggleAct(id: string) {
-    setActs((current) =>
-      config.acts.map((a) => a.id).filter((a) => (a === id ? !current.includes(a) : current.includes(a))),
-    );
-    setSelectedStart(null);
-    setNotice(null);
-  }
-
   function changeHours(delta: number) {
     const i = config.hourOptions.indexOf(hours) + delta;
     if (i < 0 || i >= config.hourOptions.length) return;
@@ -183,7 +171,7 @@ export function BookingWizard({
 
     const guests = details.guests.trim();
     const parsed = bookingRequestSchema.safeParse({
-      acts,
+      acts: [act.id],
       hours,
       start: selectedSlot.start,
       clientName: details.clientName,
@@ -247,8 +235,9 @@ export function BookingWizard({
     return (
       <EnquiryForm
         config={config}
+        act={act}
         locale={locale}
-        initial={{ acts, hours, date: selectedDate }}
+        initial={{ hours, date: selectedDate }}
         onBack={() => setStep("choose")}
       />
     );
@@ -301,41 +290,9 @@ export function BookingWizard({
   return (
     <div className="mt-8">
       <div className="grid gap-4 lg:grid-cols-[1fr_1.25fr_1fr]">
-        {/* Panel 1: acts and length */}
-        <Panel number={1} title={t("actsPanel")}>
-          <p id="acts-hint" className="text-sm text-text-secondary">
-            {t("actsHint")}
-          </p>
-          <div className="mt-3 grid grid-cols-2 gap-3" role="group" aria-describedby="acts-hint">
-            {config.acts.map((act) => {
-              const on = acts.includes(act.id);
-              return (
-                <button
-                  key={act.id}
-                  type="button"
-                  aria-pressed={on}
-                  onClick={() => toggleAct(act.id)}
-                  className={`relative flex min-h-24 flex-col items-center justify-center gap-2 rounded-card border-2 p-3 font-semibold ${
-                    on ? "border-accent bg-accent/10 text-text" : "border-divider text-text-secondary hover:border-muted"
-                  }`}
-                >
-                  <ActIcon id={act.id} />
-                  <span>{act.name}</span>
-                  <span
-                    aria-hidden="true"
-                    className={`absolute right-2 top-2 flex size-6 items-center justify-center rounded-full border-2 text-xs ${
-                      on ? "border-accent bg-accent text-bg" : "border-divider"
-                    }`}
-                  >
-                    {on ? "✓" : ""}
-                  </span>
-                  {on && <span className="sr-only">({t("selected")})</span>}
-                </button>
-              );
-            })}
-          </div>
-
-          <div className="mt-6">
+        {/* Panel 1: length */}
+        <Panel number={1} title={t("lengthPanel")}>
+          <div>
             <p id="length-label" className="text-sm font-semibold">
               {t("length")}
             </p>
@@ -397,7 +354,7 @@ export function BookingWizard({
             </button>
           </div>
 
-          <StatusLine state={monthState} messages={{ noActs: t("chooseActFirst"), loading: t("loadingDates"), error: t("loadError") }} />
+          <StatusLine state={monthState} messages={{ loading: t("loadingDates"), error: t("loadError") }} />
 
           <table
             className="mt-3 w-full table-fixed border-separate border-spacing-1 text-center"
@@ -579,32 +536,5 @@ function StatusLine<S extends string>({ state, messages }: { state: S; messages:
     <p role={isError ? "alert" : "status"} className={`mt-3 text-sm ${isError ? "text-text" : "text-text-secondary"}`}>
       {message}
     </p>
-  );
-}
-
-function ActIcon({ id }: { id: string }) {
-  if (id === "dj") {
-    // Headphones, in the secondary accent (plan section 15).
-    return (
-      <svg aria-hidden="true" viewBox="0 0 24 24" className="size-8 text-accent-2" fill="none" stroke="currentColor" strokeWidth="1.8">
-        <path d="M4 15v-3a8 8 0 0 1 16 0v3" />
-        <rect x="3" y="14" width="4" height="6" rx="1.5" />
-        <rect x="17" y="14" width="4" height="6" rx="1.5" />
-      </svg>
-    );
-  }
-  if (id === "piano") {
-    return (
-      <svg aria-hidden="true" viewBox="0 0 24 24" className="size-8 text-accent" fill="none" stroke="currentColor" strokeWidth="1.8">
-        <rect x="3" y="5" width="18" height="14" rx="1.5" />
-        <path d="M8 19v-6M12 19v-6M16 19v-6" />
-        <path d="M8 5v7M12 5v7M16 5v7" strokeWidth="2.6" />
-      </svg>
-    );
-  }
-  return (
-    <svg aria-hidden="true" viewBox="0 0 24 24" className="size-8 text-accent" fill="none" stroke="currentColor" strokeWidth="1.8">
-      <circle cx="12" cy="12" r="8" />
-    </svg>
   );
 }

@@ -389,7 +389,7 @@ describe.skipIf(!available)("manual gigs and blocked dates (integration)", () =>
 
       // No new slots inside the period, even where no booking is.
       expect(await startsOffered(DATE, 1)).toEqual([]);
-      expect(await startsOffered(DATE, 1, ["dj"])).toEqual([]);
+      expect(await startsOffered(DATE, 4)).toEqual([]);
       // Cancelling a booking inside it frees nothing: the block still holds the time.
       await env.admin.cancel(accepted.id, {});
       expect(await startsOffered(DATE, 1)).toEqual([]);

@@ -186,7 +186,7 @@ Approve a milestone only after doing its check yourself. Milestones 1 to 8 give 
 | 9 | Manual gigs and blocked dates | Nothing | Add a gig in admin: its slot is gone publicly and it is on your calendar. Block a day: it cannot be picked. |
 | 10 | "Ask anyway" enquiries | Nothing | Send an enquiry for a full date: it appears in admin, both emails arrive, no slot is held. Turn it into a gig. |
 | 11 | Gallery | Nothing | Upload a photo and add a video link. Both show and filter correctly. A wrong file type is refused. |
-| 12 | Act pages and search visibility | Your city in admin settings | `/mk/dj` and `/mk/piano` open. `/sitemap.xml` and `/robots.txt` open. View source shows each page's own title and description. |
+| 12 | Act pages and search visibility | Your city in admin settings | `/mk/piano` and `/en/piano` open. `/sitemap.xml` and `/robots.txt` open. View source shows each page's own title and description. |
 | 13 | Final checks and deployment | Step 6 | Every test passes and a full real booking works on the live address. |
 
 Before launch, ask the agent for a script that deletes test bookings, reviews and enquiries, and remove the test events from your Gigs calendar.

@@ -124,5 +124,5 @@ export async function publicGallery(locale: "mk" | "en", options: { actId?: stri
   if (options.actId) items = items.filter((i) => i.actId === options.actId);
   if (options.limit !== undefined) items = items.slice(0, options.limit);
   const actNames = Object.fromEntries(config.acts.map((a) => [a.id, locale === "mk" ? a.nameMk : a.nameEn]));
-  return { items, actNames, filters: galleryFilters(items, config.acts) };
+  return { items, actNames, filters: galleryFilters(items) };
 }

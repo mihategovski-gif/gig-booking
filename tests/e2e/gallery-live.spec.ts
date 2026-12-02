@@ -98,7 +98,7 @@ test("gallery: upload, refuse, captions rule, video, publish, filters and lightb
   const startedAt = new Date().toISOString();
   console.log(`Bucket before: ${filesBefore.length} file(s); gallery_items before: ${rowsBefore} row(s)`);
 
-  const capA = { mk: `${MARK}: диџеј на свадба`, en: `${MARK}: DJ at a wedding` };
+  const capA = { mk: `${MARK}: пијано на свадба`, en: `${MARK}: piano at a wedding` };
   const capB = { mk: `${MARK}: пијано во клуб`, en: `${MARK}: piano in a club` };
   const capV = { mk: `${MARK}: видео`, en: `${MARK}: video` };
 
@@ -177,7 +177,7 @@ test("gallery: upload, refuse, captions rule, video, publish, filters and lightb
     await fileInput.setInputFiles({ name: "IMG_2041.jpg", mimeType: "image/jpeg", buffer: original });
     await upload.getByLabel("Опис (македонски)").fill(capA.mk);
     await upload.getByLabel("Опис (англиски)").fill(capA.en);
-    await upload.getByLabel(/^Настап/).selectOption("dj");
+    await upload.getByLabel(/^Настап/).selectOption("piano");
     await upload.getByLabel(/^Вид на настан/).selectOption("wedding");
     await upload.getByLabel("Редослед").fill("-9999");
     await upload.getByLabel("Објави на сајтот").check();
@@ -185,7 +185,7 @@ test("gallery: upload, refuse, captions rule, video, publish, filters and lightb
     await expect(upload.getByText("Фотографијата е прикачена.")).toBeVisible();
 
     const a = await rowByCaption(capA.en);
-    expect(a).toMatchObject({ kind: "image", is_published: true, act_id: "dj", event_type: "wedding", image_width: 2000, image_height: 1333, sort_order: -9999 });
+    expect(a).toMatchObject({ kind: "image", is_published: true, act_id: "piano", event_type: "wedding", image_width: 2000, image_height: 1333, sort_order: -9999 });
     expect(a.image_path).toMatch(/^[0-9a-f]{32}\.jpg$/);
     const stored = await request.get(`${process.env.NEXT_PUBLIC_SUPABASE_URL!.replace(/\/+$/, "")}/storage/v1/object/public/${BUCKET}/${a.image_path}`);
     expect(stored.status()).toBe(200);
@@ -328,22 +328,26 @@ test("gallery: upload, refuse, captions rule, video, publish, filters and lightb
     expect(await page.locator("iframe").count()).toBe(0);
     await expectNoAxeViolations(page);
 
-    // Filters: Tab to "DJ", Enter; then "Club" with Space; then back to "All".
+    // Filters (event type only; piano is the only act, so there is no act filter):
+    // Tab to "Wedding", Enter; back to "All"; then "Club" with Space.
     const filters = page.getByTestId("gallery-filters");
-    const dj = filters.getByRole("button", { name: "DJ", exact: true });
-    await tabTo(page, dj);
+    await expect(filters.locator("fieldset")).toHaveCount(1);
+    await expect(filters.getByRole("button", { name: "Piano", exact: true })).toHaveCount(0);
+    const wedding = filters.getByRole("button", { name: "Wedding", exact: true });
+    await tabTo(page, wedding);
     await page.keyboard.press("Enter");
-    await expect(dj).toHaveAttribute("aria-pressed", "true");
+    await expect(wedding).toHaveAttribute("aria-pressed", "true");
     await expect(tile(a.id)).toBeVisible();
+    await expect(tile(v.id)).toBeVisible();
     await expect(tile(b.id)).toHaveCount(0);
-    await expect(tile(v.id)).toHaveCount(0);
 
-    // "All" is the chip just before "DJ".
-    const allAct = filters.locator("fieldset").nth(0).getByRole("button", { name: "All" });
+    // "All" is the chip just before "Wedding".
+    const allEvents = filters.locator("fieldset").nth(0).getByRole("button", { name: "All" });
     await page.keyboard.press("Shift+Tab");
-    await expect(allAct).toBeFocused();
+    await expect(allEvents).toBeFocused();
     await page.keyboard.press("Space");
-    await expect(allAct).toHaveAttribute("aria-pressed", "true");
+    await expect(allEvents).toHaveAttribute("aria-pressed", "true");
+    await expect(tile(b.id)).toBeVisible();
     const club = filters.getByRole("button", { name: "Club", exact: true });
     await tabTo(page, club, 20);
     await page.keyboard.press("Space");
@@ -354,7 +358,7 @@ test("gallery: upload, refuse, captions rule, video, publish, filters and lightb
     await page.keyboard.press("Space"); // pressing the chosen chip again clears it
     await expect(club).toHaveAttribute("aria-pressed", "false");
     await expect(tile(a.id)).toBeVisible();
-    console.log("Filters by keyboard: DJ shows only the DJ photo, Club only the club photo, cleared shows all");
+    console.log("Filters by keyboard: Wedding shows the wedding photo and video, Club only the club photo, cleared shows all");
 
     // Lightbox: Enter opens it on photo A, focus moves inside, arrows move, Tab stays inside, Escape closes.
     await tabTo(page, tile(a.id));

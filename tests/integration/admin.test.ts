@@ -286,7 +286,7 @@ describe.skipIf(!available)("admin actions (integration)", () => {
 
   describe("change time (edge case 7)", () => {
     it("moving to a free time works: times, block range, calendar event and client email", async () => {
-      const b = await pending({ acts: ["dj"], hours: 3 });
+      const b = await pending({ acts: ["piano"], hours: 3 });
       await env.admin.accept(b.id, {});
       env.mailbox.length = 0;
 
@@ -297,10 +297,10 @@ describe.skipIf(!available)("admin actions (integration)", () => {
       const row = (await env.booking(b.code))!;
       expect(ts(row.starts_at).equals(newStart)).toBe(true);
       expect(ts(row.ends_at).equals(newStart.plus({ minutes: 150 }))).toBe(true);
-      // DJ buffers: 90 minutes before, 60 after.
+      // Piano buffers: 30 minutes before, 15 after.
       const [lo, hi] = String(row.block_range_text).slice(2, -2).split('","').map((s) => ts(s));
-      expect(lo.equals(newStart.minus({ minutes: 90 }))).toBe(true);
-      expect(hi.equals(newStart.plus({ minutes: 210 }))).toBe(true);
+      expect(lo.equals(newStart.minus({ minutes: 30 }))).toBe(true);
+      expect(hi.equals(newStart.plus({ minutes: 165 }))).toBe(true);
       expect(row.status).toBe("accepted");
 
       const event = env.calendar.events.get(b.eventId)!.input;
@@ -483,7 +483,8 @@ describe.skipIf(!available)("admin actions (integration)", () => {
       form.settings.serviceArea = "Скопје";
       form.bookableHours[6] = { ...form.bookableHours[6], isClosed: true };
       form.bookableHours[0] = { ...form.bookableHours[0], opensAt: "18:00", closesAt: "01:30" };
-      form.acts[0] = { ...form.acts[0], setupMin: 120, descriptionEn: "Dance floor all night" };
+      expect(form.acts.map((a) => a.id)).toEqual(["piano"]);
+      form.acts[0] = { ...form.acts[0], setupMin: 120, descriptionEn: "Jazz standards over dinner" };
 
       const parsed = adminSettingsSchema.parse(form);
       await env.settingsStore.save(parsed);
@@ -494,7 +495,7 @@ describe.skipIf(!available)("admin actions (integration)", () => {
       expect(saved.settings.gigsCalendarId).toBe(GIGS_CALENDAR);
       expect(saved.bookableHours[6].isClosed).toBe(true);
       expect(saved.bookableHours[0]).toEqual({ weekday: 1, opensAt: "18:00", closesAt: "01:30", isClosed: false });
-      expect(saved.acts.find((a) => a.id === "dj")).toMatchObject({ setupMin: 120, descriptionEn: "Dance floor all night" });
+      expect(saved.acts.find((a) => a.id === "piano")).toMatchObject({ setupMin: 120, descriptionEn: "Jazz standards over dinner" });
     });
 
     it("all or nothing: a bad act leaves the settings unchanged", async () => {

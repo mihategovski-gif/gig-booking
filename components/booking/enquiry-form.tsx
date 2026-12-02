@@ -2,7 +2,8 @@
 
 // "Ask anyway" (plan section 23): a question about a date that shows no free
 // slot. Opened from the link under the calendar on the Book page, with the
-// acts and length already chosen there. It never holds a slot and has no
+// length and date already chosen there. There is no act field: the enquiry
+// is for the offered act (piano). It never holds a slot and has no
 // status page: the confirmation below, and the email, say plainly that it is a
 // question and not a booking (edge case 17).
 //
@@ -19,7 +20,6 @@ type Locale = "mk" | "en";
 
 interface Values {
   desiredDate: string;
-  acts: string[];
   /** "" = not sure */
   hours: string;
   preferredStart: string;
@@ -34,13 +34,16 @@ interface Values {
 
 export function EnquiryForm({
   config,
+  act,
   locale,
   initial,
   onBack,
 }: {
   config: PublicBookingConfig;
+  /** The offered act (piano); the enquiry is stored with it. */
+  act: { id: string };
   locale: Locale;
-  initial: { acts: string[]; hours: number | null; date: string | null };
+  initial: { hours: number | null; date: string | null };
   onBack: () => void;
 }) {
   const t = useTranslations("Enquiry");
@@ -53,7 +56,6 @@ export function EnquiryForm({
 
   const [values, setValues] = useState<Values>({
     desiredDate: initial.date ?? "",
-    acts: initial.acts,
     hours: initial.hours != null && config.hourOptions.includes(initial.hours) ? String(initial.hours) : "",
     preferredStart: "",
     clientName: "",
@@ -98,7 +100,7 @@ export function EnquiryForm({
 
     const parsed = enquiryRequestSchema.safeParse({
       desiredDate: values.desiredDate,
-      acts: values.acts,
+      acts: [act.id],
       hours: values.hours === "" ? null : Number(values.hours),
       preferredStart: values.preferredStart || null,
       clientName: values.clientName,
@@ -268,31 +270,6 @@ export function EnquiryForm({
             />
             {errorText("preferredStart")}
           </div>
-
-          <fieldset aria-describedby={describedBy("acts")}>
-            <legend className="text-sm font-semibold">{t("acts")}</legend>
-            <div className="mt-1 flex flex-wrap gap-x-6">
-              {config.acts.map((act) => (
-                <label key={act.id} className="flex min-h-11 cursor-pointer items-center gap-3">
-                  <input
-                    type="checkbox"
-                    name="acts"
-                    value={act.id}
-                    checked={values.acts.includes(act.id)}
-                    onChange={(e) =>
-                      set(
-                        "acts",
-                        config.acts.map((a) => a.id).filter((a) => (a === act.id ? e.target.checked : values.acts.includes(a))),
-                      )
-                    }
-                    className="size-5 accent-accent"
-                  />
-                  {act.name}
-                </label>
-              ))}
-            </div>
-            {errorText("acts")}
-          </fieldset>
 
           <div>
             <label htmlFor={`${id}-hours`} className="text-sm font-semibold">

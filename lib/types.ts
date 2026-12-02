@@ -5,7 +5,7 @@
 export const VIDEO_HOSTS = ["youtube", "vimeo"] as const;
 export type VideoHost = (typeof VIDEO_HOSTS)[number];
 
-/** Act identifier, for example "dj" or "piano" (acts.id). */
+/** Act identifier, for example "piano" (acts.id). */
 export type ActId = string;
 
 /** The single settings row (plan section 4). */

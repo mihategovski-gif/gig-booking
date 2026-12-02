@@ -1,6 +1,9 @@
 // Pure helpers for the booking wizard (plan section 9.2): what the public page
-// may know about settings, the month grid, length options and the `acts`
-// query parameter. No I/O; safe to import in the browser.
+// may know about settings, the month grid and length options. No I/O; safe to
+// import in the browser.
+//
+// There is no choice of act (piano only, plan section 1): every request is for
+// the offered act, the first active act in settings order.
 
 import { DateTime } from "luxon";
 import type { AvailabilityConfig } from "./availability-service";
@@ -13,7 +16,8 @@ export const PREFERRED_DEFAULT_HOURS = 4;
  * busy times or anything else private.
  */
 export interface PublicBookingConfig {
-  acts: { id: string; name: string }[];
+  /** The act every request is for; null when no act is active (nothing can be booked). */
+  act: { id: string; name: string } | null;
   /** Allowed lengths in hours, ascending (for example 1, 1.5, ... 8). */
   hourOptions: number[];
   defaultHours: number;
@@ -21,6 +25,11 @@ export interface PublicBookingConfig {
   firstDate: string;
   lastDate: string;
   timezone: string;
+}
+
+/** The act the site offers: the first active act in settings order, or null if none is active. */
+export function offeredAct<A extends { isActive: boolean; sortOrder: number }>(acts: A[]): A | null {
+  return [...acts].filter((a) => a.isActive).sort((a, b) => a.sortOrder - b.sortOrder)[0] ?? null;
 }
 
 /** Allowed gig lengths from min to max in the length step. */
@@ -47,11 +56,9 @@ export function toPublicBookingConfig(
   const { settings } = config;
   const options = hourOptions(settings.minHours, settings.maxHours, settings.durationStepMin);
   const today = now.setZone(settings.timezone).startOf("day");
+  const act = offeredAct(config.acts);
   return {
-    acts: config.acts
-      .filter((a) => a.isActive)
-      .sort((a, b) => a.sortOrder - b.sortOrder)
-      .map((a) => ({ id: a.id, name: locale === "mk" ? a.nameMk : a.nameEn })),
+    act: act ? { id: act.id, name: locale === "mk" ? act.nameMk : act.nameEn } : null,
     hourOptions: options,
     defaultHours: defaultHours(options),
     // Minimum notice may push the first free slot later; the month view shows that.
@@ -59,12 +66,6 @@ export function toPublicBookingConfig(
     lastDate: today.plus({ days: settings.horizonDays }).toISODate()!,
     timezone: settings.timezone,
   };
-}
-
-/** `?acts=dj,piano` to the known act ids it names, in the acts' order. Unknown ids are ignored. */
-export function parseActsParam(value: string | string[] | undefined, actIds: string[]): string[] {
-  const raw = (Array.isArray(value) ? value.join(",") : (value ?? "")).split(",").map((s) => s.trim());
-  return actIds.filter((id) => raw.includes(id));
 }
 
 /** "2026-11" plus `delta` months. */

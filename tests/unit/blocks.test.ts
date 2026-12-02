@@ -124,7 +124,7 @@ describe("block service checks", () => {
 
 describe("admin API input (sections 8.2, 19, 20)", () => {
   const validGig = {
-    acts: ["dj"],
+    acts: ["piano"],
     start: "2027-06-12T18:00:00Z",
     hours: 3,
     clientName: "Marko",
@@ -143,7 +143,7 @@ describe("admin API input (sections 8.2, 19, 20)", () => {
     const service = { createManualGig: async () => ({ ok: false, status: 404, error: "not_found" }) as never };
     for (const [body, field] of [
       [{ ...validGig, acts: [] }, "acts"],
-      [{ ...validGig, acts: ["dj", "dj"] }, "acts"],
+      [{ ...validGig, acts: ["piano", "piano"] }, "acts"],
       [{ ...validGig, email: "not-an-email" }, "email"],
       [{ ...validGig, phone: "123" }, "phone"],
       [{ ...validGig, clientName: "" }, "clientName"],
@@ -171,7 +171,7 @@ describe("admin API input (sections 8.2, 19, 20)", () => {
       expiresAt: utc("2026-11-23T10:00:00Z"),
       createdAt: utc("2026-11-23T10:00:00Z"),
       decidedAt: utc("2026-11-23T10:00:00Z"),
-      actIds: ["dj"],
+      actIds: ["piano"],
       eventType: "Birthday",
       venueName: "Bar",
       venueAddress: null,
@@ -270,7 +270,7 @@ describe("manual gig confirmation email (section 10)", () => {
   const b = {
     code: "K7M2Q9XWTA",
     locale: "mk" as const,
-    actIds: ["piano", "dj"],
+    actIds: ["piano"],
     start: utc("2027-06-12T18:00:00Z"),
     end: utc("2027-06-12T22:00:00Z"),
     eventType: "Роденден <b>",
@@ -287,7 +287,6 @@ describe("manual gig confirmation email (section 10)", () => {
     appUrl: "https://booking.example.test",
     zone: ZONE,
     acts: [
-      { id: "dj", nameMk: "Диџеј", nameEn: "DJ" },
       { id: "piano", nameMk: "Пијано", nameEn: "Piano" },
     ],
   };
@@ -297,7 +296,7 @@ describe("manual gig confirmation email (section 10)", () => {
     expect(mk.subject).toBe("Вашата резервација е потврдена · сабота, 12 јуни 2027");
     expect(mk.text).toContain("Здраво Марко,");
     expect(mk.text).toContain("Код на резервацијата: K7M2Q9XWTA");
-    expect(mk.text).toContain("Настап: Диџеј + Пијано");
+    expect(mk.text).toContain("Настап: Пијано");
     expect(mk.text).toContain("20:00 – 00:00");
     expect(mk.text).toContain("https://booking.example.test/mk/booking/K7M2Q9XWTA");
     expect(mk.html).toContain("Роденден &lt;b&gt;");
@@ -306,7 +305,7 @@ describe("manual gig confirmation email (section 10)", () => {
     const en = manualGigConfirmationEmail({ ...b, locale: "en" }, ctx);
     expect(en.subject).toBe("Your booking is confirmed · Saturday, 12 June 2027");
     expect(en.text).toContain("Booking code: K7M2Q9XWTA");
-    expect(en.text).toContain("Act: DJ + Piano");
+    expect(en.text).toContain("Act: Piano");
     expect(en.text).toContain("https://booking.example.test/en/booking/K7M2Q9XWTA");
   });
 });

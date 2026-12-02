@@ -1,9 +1,9 @@
-// Act page (plan sections 9.1 and 22): /mk/dj, /mk/piano, /en/dj, /en/piano.
-// Heading, the act's description from admin Settings, a button to the booking
-// page with the act chosen, the published gallery items marked with the act,
-// and approved reviews of gigs that included it.
+// Act page (plan sections 9.1 and 22): /mk/piano and /en/piano, the only act
+// the artist offers. Heading, the act's description from admin Settings, a
+// button to the booking page, the published gallery items marked with the
+// act, and approved reviews of gigs that included it.
 //
-// Only the plan's acts have a page: any other address is a real 404 (checked
+// Only the plan's act has a page: any other address is a real 404 (checked
 // before anything is sent). An act switched off in admin shows "not found"
 // with noindex, and is left out of the sitemap and the home page.
 import type { Metadata } from "next";
@@ -142,7 +142,7 @@ async function ActContent({ locale, actId }: { locale: Locale; actId: string }) 
           <h2 className="font-display text-2xl">{t("bookHeading", { act: name })}</h2>
           <p className="mt-3 text-text-secondary">{t("bookIntro")}</p>
           <Link
-            href={{ pathname: "/book", query: { acts: act.id } }}
+            href="/book"
             className="mt-6 inline-flex min-h-12 items-center rounded-button bg-accent px-6 font-semibold text-bg hover:brightness-110"
           >
             {h("bookAct", { act: name })}

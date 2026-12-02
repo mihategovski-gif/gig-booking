@@ -11,7 +11,7 @@ const PAGES = [
   "/mk",
   "/en",
   "/mk/book",
-  "/en/book?acts=dj",
+  "/en/book",
   "/mk/privacy",
   "/en/privacy",
   "/en/booking/K7M2Q9XWTA",
@@ -19,7 +19,7 @@ const PAGES = [
   "/en/reviews",
   "/mk/gallery",
   "/en/gallery",
-  "/mk/dj",
+  "/mk/piano",
   "/en/piano",
   "/mk/review/not-a-real-review-link-0000000000000000000",
   "/admin/login",
@@ -47,7 +47,7 @@ test("the skip link is the first thing Tab reaches and moves to the content", as
 // The "ask anyway" enquiry form (milestone 10), empty and with its error
 // messages. Nothing is sent: the form checks the fields before sending.
 for (const [path, link, submit] of [
-  ["/en/book?acts=dj", "Is your date not free? Ask anyway", "Send question"],
+  ["/en/book", "Is your date not free? Ask anyway", "Send question"],
   ["/mk/book", "Вашиот датум не е слободен? Прашајте сепак", "Испрати прашање"],
 ] as const) {
   test(`no accessibility violations on the enquiry form at ${path}, also with errors`, async ({ page }) => {

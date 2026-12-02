@@ -1,8 +1,8 @@
 "use client";
 // Gallery grid, filter chips and lightbox (plan section 21).
 //
-// - Filters: one chip group for the act and one for the type of event, only
-//   with values that occur among the items. Chips are toggle buttons
+// - Filters: one chip group for the type of event, only with values that
+//   occur among the items (no act filter: piano is the only act). Chips are toggle buttons
 //   (aria-pressed); the number of items shown is announced.
 // - Lightbox: a modal <dialog>. Escape closes it, the left and right arrow
 //   keys move, and Tab stays inside it (focus trap). Closing returns focus to
@@ -20,7 +20,7 @@ export interface GalleryViewProps {
   /** Act id to its name in the page's language. */
   actNames: Record<string, string>;
   /** Chips to offer; omit for no filters (home page). */
-  filters?: { acts: string[]; eventTypes: string[] };
+  filters?: { eventTypes: string[] };
   /** Load the first row at once (the gallery page, where it is above the fold); the rest lazily. */
   eagerFirstRow?: boolean;
 }
@@ -38,7 +38,6 @@ function PlayIcon({ className = "h-8 w-8" }: { className?: string }) {
 
 export function GalleryView({ items, actNames, filters, eagerFirstRow = false }: GalleryViewProps) {
   const t = useTranslations("Gallery");
-  const [act, setAct] = useState<string | null>(null);
   const [eventType, setEventType] = useState<string | null>(null);
   const [open, setOpen] = useState<number | null>(null);
   const tiles = useRef<(HTMLButtonElement | null)[]>([]);
@@ -46,8 +45,8 @@ export function GalleryView({ items, actNames, filters, eagerFirstRow = false }:
   const filterId = useId();
 
   const visible = useMemo(
-    () => items.filter((i) => (act === null || i.actId === act) && (eventType === null || i.eventType === eventType)),
-    [items, act, eventType],
+    () => items.filter((i) => eventType === null || i.eventType === eventType),
+    [items, eventType],
   );
 
   const eventLabel = useCallback((key: string) => (t.has(`eventTypes.${key}`) ? t(`eventTypes.${key}`) : key), [t]);
@@ -66,27 +65,12 @@ export function GalleryView({ items, actNames, filters, eagerFirstRow = false }:
     if (back !== null) requestAnimationFrame(() => tiles.current[back]?.focus());
   }, []);
 
-  const showFilters = !!filters && (filters.acts.length > 0 || filters.eventTypes.length > 0);
+  const showFilters = !!filters && filters.eventTypes.length > 0;
 
   return (
     <div>
       {showFilters && (
         <div role="group" aria-label={t("filters")} className="mt-8 space-y-4" data-testid="gallery-filters">
-          {filters.acts.length > 0 && (
-            <fieldset>
-              <legend className="text-xs font-semibold uppercase tracking-[0.2em] text-text-secondary">{t("filterAct")}</legend>
-              <div className="mt-2 flex flex-wrap gap-2">
-                <button type="button" className={chip} aria-pressed={act === null} onClick={() => setAct(null)}>
-                  {t("all")}
-                </button>
-                {filters.acts.map((a) => (
-                  <button key={a} type="button" className={chip} aria-pressed={act === a} onClick={() => setAct(act === a ? null : a)}>
-                    {actNames[a] ?? a}
-                  </button>
-                ))}
-              </div>
-            </fieldset>
-          )}
           {filters.eventTypes.length > 0 && (
             <fieldset>
               <legend className="text-xs font-semibold uppercase tracking-[0.2em] text-text-secondary">{t("filterEvent")}</legend>

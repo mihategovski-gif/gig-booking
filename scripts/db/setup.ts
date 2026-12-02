@@ -108,7 +108,7 @@ async function verifySchemaAndSeed(client: pg.Client, outcomes: Outcome[]): Prom
   const problems: string[] = [];
   if (settings !== 1) problems.push(`settings has ${settings} rows, expected 1`);
   if (hours !== 7) problems.push(`bookable_hours has ${hours} rows, expected 7`);
-  for (const id of ["dj", "piano"]) if (!actIds.includes(id)) problems.push(`act "${id}" is missing`);
+  for (const id of ["piano"]) if (!actIds.includes(id)) problems.push(`act "${id}" is missing`);
   if (problems.length > 0) {
     throw new Error(`Seed data check failed: ${problems.join("; ")}. This script does not modify seed data.`);
   }

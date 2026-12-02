@@ -37,13 +37,13 @@ export async function publicPageMetadata(locale: SeoLocale, page: SeoPage): Prom
   });
 }
 
-/** Act page metadata. DJ and piano have their own texts; any other act uses the general pattern with its name. */
+/** Act page metadata. Piano has its own texts; any other act uses the general pattern with its name. */
 export async function actPageMetadata(locale: SeoLocale, actId: string): Promise<Metadata> {
   const t = await getTranslations({ locale, namespace: "Seo" });
   const { area, acts } = await siteFacts(locale, t("areaPlaceholder"));
   const act = acts.find((a) => a.id === actId);
   const name = act ? (locale === "mk" ? act.nameMk : act.nameEn) : actId;
-  const key = actId === "dj" || actId === "piano" ? actId : "other";
+  const key = actId === "piano" ? actId : "other";
   return pageMetadata({
     base: siteBaseUrl(),
     locale,

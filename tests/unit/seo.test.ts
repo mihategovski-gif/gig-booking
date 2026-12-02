@@ -36,16 +36,16 @@ describe("APP_URL", () => {
 
   it("switches canonical links, alternates, share tags, the sitemap and robots.txt to the real domain", () => {
     for (const base of ["http://localhost:3000", LIVE]) {
-      const meta = pageMetadata({ base, locale: "en", path: "/dj", title: "T", description: "D", siteName: "S", imageAlt: "A" });
-      expect(meta.alternates?.canonical).toBe(`${base}/en/dj`);
-      expect(meta.alternates?.languages).toEqual({ mk: `${base}/mk/dj`, en: `${base}/en/dj`, "x-default": `${base}/mk/dj` });
+      const meta = pageMetadata({ base, locale: "en", path: "/piano", title: "T", description: "D", siteName: "S", imageAlt: "A" });
+      expect(meta.alternates?.canonical).toBe(`${base}/en/piano`);
+      expect(meta.alternates?.languages).toEqual({ mk: `${base}/mk/piano`, en: `${base}/en/piano`, "x-default": `${base}/mk/piano` });
       expect(meta.metadataBase?.toString()).toBe(`${base}/`);
       const og = meta.openGraph as { url: string; images: { url: string; width: number; height: number }[] };
-      expect(og.url).toBe(`${base}/en/dj`);
+      expect(og.url).toBe(`${base}/en/piano`);
       expect(og.images).toEqual([expect.objectContaining({ url: `${base}/share/default.png`, width: 1200, height: 630 })]);
       expect((meta.twitter as { images: { url: string }[] }).images[0].url).toBe(`${base}/share/default.png`);
 
-      const urls = sitemapEntries(base, ["dj", "piano"]).flatMap((e) => [e.url, ...Object.values(e.alternates?.languages ?? {})]).map(String);
+      const urls = sitemapEntries(base, ["piano"]).flatMap((e) => [e.url, ...Object.values(e.alternates?.languages ?? {})]).map(String);
       expect(urls.every((u) => u.startsWith(`${base}/`))).toBe(true);
       expect(robotsRules(base).sitemap).toBe(`${base}/sitemap.xml`);
       expect(artistJsonLd({ base, locale: "mk", name: "N", description: "D", areaServed: "Скопје", socialLinks: {} }).url).toBe(`${base}/mk`);
@@ -79,13 +79,13 @@ describe("page metadata", () => {
 });
 
 describe("sitemap.xml", () => {
-  const entries = sitemapEntries(LIVE, ["dj", "piano"]);
+  const entries = sitemapEntries(LIVE, ["piano"]);
   const urls = entries.map((e) => e.url);
 
-  it("lists every public page in both languages, act pages included", () => {
-    const expected = [...PUBLIC_PATHS, "/dj", "/piano"].flatMap((p) => ["mk", "en"].map((l) => `${LIVE}/${l}${p === "/" ? "" : p}`));
+  it("lists every public page in both languages, the piano page included", () => {
+    const expected = [...PUBLIC_PATHS, "/piano"].flatMap((p) => ["mk", "en"].map((l) => `${LIVE}/${l}${p === "/" ? "" : p}`));
     expect([...urls].sort()).toEqual([...expected].sort());
-    expect(urls).toHaveLength(14);
+    expect(urls).toHaveLength(12);
     expect(new Set(urls).size).toBe(urls.length);
     for (const e of entries) expect(Object.keys(e.alternates?.languages ?? {})).toEqual(["mk", "en", "x-default"]);
   });
@@ -98,12 +98,13 @@ describe("sitemap.xml", () => {
     }
   });
 
-  it("leaves out an act that is switched off, and ids that have no page", () => {
-    const only = sitemapEntries(LIVE, ["piano", "saxophone"]).map((e) => e.url);
+  it("leaves out an act that is switched off, and ids that have no page (the removed act included)", () => {
+    // Even if the database still listed the removed act as active, it has no page.
+    const only = sitemapEntries(LIVE, ["piano", "saxophone", "dj"]).map((e) => e.url);
     expect(only).toContain(`${LIVE}/en/piano`);
     expect(only.some((u) => u.endsWith("/dj"))).toBe(false);
     expect(only.some((u) => u.endsWith("/saxophone"))).toBe(false);
-    expect(ACT_PAGE_IDS).toEqual(["dj", "piano"]);
+    expect(ACT_PAGE_IDS).toEqual(["piano"]);
   });
 });
 
@@ -128,7 +129,7 @@ describe("structured data", () => {
     base: LIVE,
     locale: "en",
     name: "Ana Petrovska",
-    description: "DJ and pianist.",
+    description: "Pianist.",
     areaServed: "Skopje",
     socialLinks: { Instagram: "https://instagram.com/ana", Old: "http://example.com/x", Broken: "not a url" },
   });
@@ -140,7 +141,7 @@ describe("structured data", () => {
       "@id": `${LIVE}/#artist`,
       name: "Ana Petrovska",
       url: `${LIVE}/en`,
-      description: "DJ and pianist.",
+      description: "Pianist.",
       image: `${LIVE}${SHARE_IMAGE.path}`,
       areaServed: { "@type": "Place", name: "Skopje" },
       sameAs: ["https://instagram.com/ana"],
@@ -178,7 +179,7 @@ describe("service area", () => {
 
 describe("titles and descriptions in the message files", () => {
   const MESSAGES = { mk, en } as const;
-  const PUBLIC = ["home", "book", "gallery", "reviews", "privacy", "act.dj", "act.piano"] as const;
+  const PUBLIC = ["home", "book", "gallery", "reviews", "privacy", "act.piano"] as const;
   const PRIVATE = ["status", "review"] as const;
   const sample = { mk: { area: "Скопје", act: "Саксофон" }, en: { area: "Skopje", act: "Saxophone" } };
   const artist = { mk: "[ИМЕ НА УМЕТНИКОТ]", en: "[ARTIST NAME]" };
@@ -220,7 +221,7 @@ describe("titles and descriptions in the message files", () => {
       expect(placeholder).toMatch(/^\[.+\]$/);
       const withArea = texts(locale);
       const empty = texts(locale, serviceAreaFor("", locale, placeholder));
-      for (const k of ["home", "book", "act.dj", "act.piano"]) {
+      for (const k of ["home", "book", "act.piano"]) {
         expect(withArea[k].title, k).toContain(sample[locale].area);
         expect(empty[k].title, k).toContain(placeholder);
       }

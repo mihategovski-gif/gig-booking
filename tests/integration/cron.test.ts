@@ -90,7 +90,7 @@ describe.skipIf(!available)("hourly job (integration)", () => {
                'Party', 'Old venue', 'Old address', 'mk', $3::timestamptz - interval '10 days')`,
       [code, status, start.toISO(), end.toISO()],
     );
-    await env.db.query("insert into booking_acts (booking_id, act_id) select id, 'dj' from bookings where code = $1", [code]);
+    await env.db.query("insert into booking_acts (booking_id, act_id) select id, 'piano' from bookings where code = $1", [code]);
   }
   /** Every booking row, for comparing the database before and after a run. */
   async function snapshot() {

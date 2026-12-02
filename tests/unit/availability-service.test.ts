@@ -43,8 +43,7 @@ function config(overrides: Partial<AvailabilityConfig["settings"]> = {}): Availa
       isClosed: false,
     })),
     acts: [
-      { id: "dj", nameMk: "Диџеј", nameEn: "DJ", descriptionMk: "", descriptionEn: "", setupMin: 90, teardownMin: 60, isActive: true, sortOrder: 1 },
-      { id: "piano", nameMk: "Пијано", nameEn: "Piano", descriptionMk: "", descriptionEn: "", setupMin: 30, teardownMin: 15, isActive: true, sortOrder: 2 },
+      { id: "piano", nameMk: "Пијано", nameEn: "Piano", descriptionMk: "", descriptionEn: "", setupMin: 30, teardownMin: 15, isActive: true, sortOrder: 1 },
     ],
   };
 }
@@ -129,9 +128,10 @@ describe("dateSlots", () => {
     expect(starts(slots)).toContain("23:30");
   });
 
-  it("a 4-hour DJ + piano gig uses the larger buffers (90 min setup, 60 min pack-down) around a busy hour", async () => {
+  it("a 4-hour piano gig uses the buffers from settings (here 90 min setup, 60 min pack-down) around a busy hour", async () => {
+    Object.assign(data.cfg.acts[0], { setupMin: 90, teardownMin: 60 });
     calendar.gigs = [{ start: local("2027-06-12T20:00"), end: local("2027-06-12T21:00") }];
-    const { slots } = await service.dateSlots({ date: DATE, hours: 4, acts: ["dj", "piano"] });
+    const { slots } = await service.dateSlots({ date: DATE, hours: 4, acts: ["piano"] });
     // Start S is blocked when [S - 90 min, S + 4 h + 60 min) touches 20:00-21:00,
     // that is from 15:30 to 22:00. 22:00 is also the last start that ends by 02:00.
     expect(starts(slots)).toEqual([
@@ -155,15 +155,16 @@ describe("dateSlots", () => {
   });
 
   it("reads the calendar wide enough for gigs that run past midnight", async () => {
-    await service.dateSlots({ date: "2027-06-30", hours: 4, acts: ["dj"] });
+    Object.assign(data.cfg.acts[0], { setupMin: 90, teardownMin: 60 });
+    await service.dateSlots({ date: "2027-06-30", hours: 4, acts: ["piano"] });
     const range = calendar.lastRange!;
     expect(range.start <= local("2027-05-31T00:00").minus({ minutes: 90 })).toBe(true);
     expect(range.end >= local("2027-07-02T00:00").plus({ minutes: 60 })).toBe(true);
   });
 
   it("does not read the calendar for dates in the past or beyond the horizon", async () => {
-    expect((await service.dateSlots({ date: "2027-05-01", hours: 4, acts: ["dj"] })).slots).toEqual([]);
-    expect((await service.dateSlots({ date: "2029-12-01", hours: 4, acts: ["dj"] })).slots).toEqual([]);
+    expect((await service.dateSlots({ date: "2027-05-01", hours: 4, acts: ["piano"] })).slots).toEqual([]);
+    expect((await service.dateSlots({ date: "2029-12-01", hours: 4, acts: ["piano"] })).slots).toEqual([]);
     expect(calendar.reads).toBe(0);
   });
 });
@@ -189,11 +190,11 @@ describe("calendar cache (60 seconds, per month)", () => {
   });
 
   it("the month view and the date view share one read per month", async () => {
-    await service.monthAvailability({ month: "2027-06", hours: 4, acts: ["dj"] });
+    await service.monthAvailability({ month: "2027-06", hours: 4, acts: ["piano"] });
     await service.dateSlots({ date: DATE, hours: 2, acts: ["piano"] });
-    await service.dateSlots({ date: "2027-06-20", hours: 4, acts: ["dj", "piano"] });
+    await service.dateSlots({ date: "2027-06-20", hours: 4, acts: ["piano"] });
     expect(calendar.reads).toBe(1);
-    await service.dateSlots({ date: "2027-07-03", hours: 4, acts: ["dj"] });
+    await service.dateSlots({ date: "2027-07-03", hours: 4, acts: ["piano"] });
     expect(calendar.reads).toBe(2);
   });
 
@@ -217,7 +218,7 @@ describe("calendar cache (60 seconds, per month)", () => {
 describe("monthAvailability", () => {
   it("lists every date of the month and marks dates with a free slot", async () => {
     data.blocks = [{ start: local("2027-06-12T00:00"), end: local("2027-06-14T00:00") }];
-    const { month, dates } = await service.monthAvailability({ month: "2027-06", hours: 4, acts: ["dj"] });
+    const { month, dates } = await service.monthAvailability({ month: "2027-06", hours: 4, acts: ["piano"] });
     expect(month).toBe("2027-06");
     expect(Object.keys(dates)).toHaveLength(30);
     // Now is 2027-06-01 12:00 local; 48 hours' notice makes 2027-06-03 12:00 the earliest start.
@@ -231,7 +232,7 @@ describe("monthAvailability", () => {
   });
 
   it("does not read the calendar for a month entirely in the past", async () => {
-    const { dates } = await service.monthAvailability({ month: "2026-01", hours: 4, acts: ["dj"] });
+    const { dates } = await service.monthAvailability({ month: "2026-01", hours: 4, acts: ["piano"] });
     expect(Object.values(dates).every((v) => v === false)).toBe(true);
     expect(calendar.reads).toBe(0);
   });
@@ -242,7 +243,7 @@ describe("GET /api/availability handler", () => {
     handleAvailabilityRequest(new URLSearchParams(query), () => service, () => {});
 
   it("returns slots for a date", async () => {
-    const res = await call(`date=${DATE}&hours=4&acts=dj,piano`);
+    const res = await call(`date=${DATE}&hours=4&acts=piano`);
     expect(res.status).toBe(200);
     const body = res.body as { date: string; slots: { start: string; end: string; label: string }[] };
     expect(body.date).toBe(DATE);
@@ -250,28 +251,28 @@ describe("GET /api/availability handler", () => {
   });
 
   it("returns dates for a month", async () => {
-    const res = await call("month=2027-06&hours=4&acts=dj");
+    const res = await call("month=2027-06&hours=4&acts=piano");
     expect(res.status).toBe(200);
     expect(Object.keys(res.body as object).sort()).toEqual(["dates", "month"]);
   });
 
   it("never includes busy times or calendar details", async () => {
     calendar.blocking = [{ start: local("2027-06-12T15:00"), end: local("2027-06-12T16:00") }];
-    const text = JSON.stringify((await call(`date=${DATE}&hours=4&acts=dj`)).body);
+    const text = JSON.stringify((await call(`date=${DATE}&hours=4&acts=piano`)).body);
     expect(text).not.toMatch(/busy|calendar|summary|artist@|gigs@/i);
   });
 
   it.each([
     ["", ["hours", "acts"]],
-    [`hours=4&acts=dj`, ["month"]],
-    [`month=2027-06&date=${DATE}&hours=4&acts=dj`, ["month"]],
-    [`month=2027-13&hours=4&acts=dj`, ["month"]],
-    [`date=2027-02-30&hours=4&acts=dj`, ["date"]],
-    [`date=${DATE}&hours=abc&acts=dj`, ["hours"]],
-    [`date=${DATE}&hours=0&acts=dj`, ["hours"]],
+    [`hours=4&acts=piano`, ["month"]],
+    [`month=2027-06&date=${DATE}&hours=4&acts=piano`, ["month"]],
+    [`month=2027-13&hours=4&acts=piano`, ["month"]],
+    [`date=2027-02-30&hours=4&acts=piano`, ["date"]],
+    [`date=${DATE}&hours=abc&acts=piano`, ["hours"]],
+    [`date=${DATE}&hours=0&acts=piano`, ["hours"]],
     [`date=${DATE}&hours=4&acts=`, ["acts"]],
-    [`date=${DATE}&hours=4&acts=dj,dj`, ["acts"]],
-    [`date=${DATE}&hours=4&acts=DJ`, ["acts"]],
+    [`date=${DATE}&hours=4&acts=piano,piano`, ["acts"]],
+    [`date=${DATE}&hours=4&acts=PIANO`, ["acts"]],
   ])("400 for %s", async (query, fields) => {
     const res = await call(query);
     expect(res.status).toBe(400);
@@ -282,9 +283,12 @@ describe("GET /api/availability handler", () => {
 
   it.each([
     [`date=${DATE}&hours=4&acts=sax`, "acts"],
-    [`date=${DATE}&hours=9&acts=dj`, "hours"],
-    [`date=${DATE}&hours=0.5&acts=dj`, "hours"],
-    [`date=${DATE}&hours=2.25&acts=dj`, "hours"],
+    // Piano only: the removed act is refused, alone or next to piano.
+    [`date=${DATE}&hours=4&acts=dj`, "acts"],
+    [`month=2027-06&hours=4&acts=piano,dj`, "acts"],
+    [`date=${DATE}&hours=9&acts=piano`, "hours"],
+    [`date=${DATE}&hours=0.5&acts=piano`, "hours"],
+    [`date=${DATE}&hours=2.25&acts=piano`, "hours"],
   ])("400 for %s (checked against settings)", async (query, field) => {
     const res = await call(query);
     expect(res.status).toBe(400);
@@ -292,25 +296,25 @@ describe("GET /api/availability handler", () => {
   });
 
   it("rejects an inactive act", async () => {
-    data.cfg.acts[1].isActive = false;
+    data.cfg.acts[0].isActive = false;
     expect((await call(`date=${DATE}&hours=4&acts=piano`)).status).toBe(400);
   });
 
   it("503 when a calendar cannot be read, never everything free", async () => {
     calendar.failWith = new CalendarError("No permission", "permission", "artist@example.com");
-    expect(await call(`date=${DATE}&hours=4&acts=dj`)).toEqual({ status: 503, body: { error: "availability_unavailable" } });
-    expect((await call("month=2027-06&hours=4&acts=dj")).status).toBe(503);
+    expect(await call(`date=${DATE}&hours=4&acts=piano`)).toEqual({ status: 503, body: { error: "availability_unavailable" } });
+    expect((await call("month=2027-06&hours=4&acts=piano")).status).toBe(503);
   });
 
   it("503 when the Gigs calendar is not set", async () => {
     data.cfg = config({ gigsCalendarId: null });
-    expect((await call(`date=${DATE}&hours=4&acts=dj`)).status).toBe(503);
+    expect((await call(`date=${DATE}&hours=4&acts=piano`)).status).toBe(503);
   });
 
   it("503 when the database cannot be read", async () => {
     data.loadConfig = async () => {
       throw new Error("Could not read settings");
     };
-    expect((await call(`date=${DATE}&hours=4&acts=dj`)).status).toBe(503);
+    expect((await call(`date=${DATE}&hours=4&acts=piano`)).status).toBe(503);
   });
 });

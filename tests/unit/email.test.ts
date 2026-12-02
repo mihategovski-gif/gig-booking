@@ -14,7 +14,6 @@ const ctx: TemplateContext = {
   appUrl: "https://booking.example.test",
   zone: "Europe/Skopje",
   acts: [
-    { id: "dj", nameMk: "Диџеј", nameEn: "DJ" },
     { id: "piano", nameMk: "Пијано", nameEn: "Piano" },
   ],
 };
@@ -22,7 +21,7 @@ const ctx: TemplateContext = {
 const booking: BookingSummary = {
   code: "K7M2Q9XWTA",
   locale: "en",
-  actIds: ["dj", "piano"],
+  actIds: ["piano"],
   start: DateTime.fromISO("2027-06-12T18:00:00Z", { zone: "utc" }),
   end: DateTime.fromISO("2027-06-12T22:30:00Z", { zone: "utc" }),
   eventType: "Wedding <b>party</b>",
@@ -42,7 +41,7 @@ describe("email templates", () => {
     expect(m.subject).toBe("Your request has been received · Saturday, 12 June 2027");
     expect(m.text).toContain("Hello Ana \"Ani\" Petrovska,");
     expect(m.text).toContain("Request code: K7M2Q9XWTA");
-    expect(m.text).toContain("Act: DJ + Piano");
+    expect(m.text).toContain("Act: Piano");
     expect(m.text).toContain("Time: 20:00 – 00:30");
     expect(m.text).toContain("Length: 4.5 h");
     expect(m.text).toContain("You will get an answer by Friday, 4 June 2027 at 12:00 at the latest.");
@@ -56,7 +55,7 @@ describe("email templates", () => {
   it("client: request received, in Macedonian", () => {
     const m = requestReceivedEmail({ ...booking, locale: "mk" }, ctx);
     expect(m.subject).toBe("Вашето барање е примено · сабота, 12 јуни 2027");
-    expect(m.text).toContain("Настап: Диџеј + Пијано");
+    expect(m.text).toContain("Настап: Пијано");
     expect(m.text).toContain("Траење: 4,5 ч.");
     expect(m.text).toContain("https://booking.example.test/mk/booking/K7M2Q9XWTA");
     expect(m.html).toContain('<html lang="mk">');
@@ -64,7 +63,7 @@ describe("email templates", () => {
 
   it("artist: new request, always in Macedonian, with contact details and the admin link", () => {
     const m = newRequestArtistEmail(booking, ctx); // booking locale is en
-    expect(m.subject).toBe("Ново барање: Диџеј + Пијано · сабота, 12 јуни 2027");
+    expect(m.subject).toBe("Ново барање: Пијано · сабота, 12 јуни 2027");
     for (const s of ["ana@example.com", "+389 70 123 456", "Quay 1, Ohrid", "Број на гости: 180", "Line one"]) {
       expect(m.text).toContain(s);
     }

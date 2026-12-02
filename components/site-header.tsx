@@ -1,5 +1,5 @@
 // Top bar shared by the public pages (plan section 9.1): a skip link, the
-// artist name, links to the acts, the gallery and the reviews, the MK/EN
+// artist name, links to the piano page, the gallery and the reviews, the MK/EN
 // switch and "Check availability".
 import { getTranslations } from "next-intl/server";
 import { Link } from "@/i18n/navigation";
@@ -23,8 +23,12 @@ export async function SiteHeader({ locale, path }: { locale: Locale; path: strin
           {h("artistName")}
         </Link>
         <nav aria-label={h("nav")} className="flex flex-wrap items-center gap-x-1 gap-y-2">
-          <Link href={{ pathname: "/", hash: "acts" }} className="inline-flex min-h-11 items-center rounded-button px-3 text-text-secondary hover:text-text">
-            {h("acts")}
+          <Link
+            href="/piano"
+            aria-current={path === "/piano" ? "page" : undefined}
+            className="inline-flex min-h-11 items-center rounded-button px-3 text-text-secondary hover:text-text aria-[current=page]:text-text"
+          >
+            {h("piano")}
           </Link>
           <Link
             href="/gallery"

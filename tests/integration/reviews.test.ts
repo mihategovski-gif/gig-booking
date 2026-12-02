@@ -80,7 +80,7 @@ describe.skipIf(!available)("reviews (integration)", () => {
         options.token ? DateTime.utc().toISO() : null,
       ],
     );
-    await env.db.query("insert into booking_acts (booking_id, act_id) values ($1, 'piano'), ($1, 'dj')", [rows[0].id]);
+    await env.db.query("insert into booking_acts (booking_id, act_id) values ($1, 'piano')", [rows[0].id]);
     return { id: rows[0].id, code, email };
   }
 
@@ -215,7 +215,7 @@ describe.skipIf(!available)("reviews (integration)", () => {
       expect(state.valid).toBe(true);
       if (!state.valid) return;
       expect(state.displayName).toBe("Ана П.");
-      expect(state.booking.actIds.sort()).toEqual(["dj", "piano"]);
+      expect(state.booking.actIds).toEqual(["piano"]);
 
       const res = await handleGetReviewLink(token, env.reviews);
       expect(res.status).toBe(200);
@@ -366,7 +366,7 @@ describe.skipIf(!available)("reviews (integration)", () => {
       expect(body).toEqual({
         stats: { count: 1, average: 4 },
         reviews: [
-          { id, rating: 4, body: "Review with 4 stars", displayName: "Client 4", artistReply: "Thanks!", eventType: "Wedding", acts: ["dj", "piano"], gigMonth: "2026-06" },
+          { id, rating: 4, body: "Review with 4 stars", displayName: "Client 4", artistReply: "Thanks!", eventType: "Wedding", acts: ["piano"], gigMonth: "2026-06" },
         ],
       });
       expect(JSON.stringify(body)).not.toMatch(/Ana|Petrovska|example\.com|\+389|Quay|Lake Hotel|PAST/);

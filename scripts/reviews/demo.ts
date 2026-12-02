@@ -58,13 +58,13 @@ runScript(async () => {
     .select("id")
     .single();
   if (error || !data) throw new Error(`Could not create the test gig: ${error?.message ?? "no row"}`);
-  const acts = await adminDb().from("booking_acts").insert([{ booking_id: data.id, act_id: "dj" }, { booking_id: data.id, act_id: "piano" }]);
+  const acts = await adminDb().from("booking_acts").insert([{ booking_id: data.id, act_id: "piano" }]);
   if (acts.error) {
     await adminDb().from("bookings").delete().eq("id", data.id);
     throw new Error(`Could not add the acts, so the test gig was removed again: ${acts.error.message}`);
   }
 
-  console.log(`Created test gig ${code}: DJ + piano, accepted, ended ${end.setZone("Europe/Skopje").toFormat("dd.MM.yyyy HH:mm")} (${locale}).`);
+  console.log(`Created test gig ${code}: piano, accepted, ended ${end.setZone("Europe/Skopje").toFormat("dd.MM.yyyy HH:mm")} (${locale}).`);
   console.log("");
   console.log("Next:");
   console.log("  1. npm run cron:hourly                (emails you the review link: \"4. Send review requests: 1 sent\")");

@@ -110,7 +110,7 @@ test("an enquiry for a full date reaches admin, emails both sides, holds no slot
     expect(monthBefore[date]).toBe(false);
 
     // --- The client finds no free slot and asks anyway -------------------------------------
-    await page.goto("/en/book?acts=piano");
+    await page.goto("/en/book");
     const calendar = page.getByTestId("month-calendar");
     await expect(calendar).toHaveAttribute("data-state", "ready", { timeout: 30_000 });
     for (let i = 0; i < MONTHS_AHEAD; i++) await page.getByRole("button", { name: "Next month" }).click();
@@ -124,9 +124,8 @@ test("an enquiry for a full date reaches admin, emails both sides, holds no slot
     await expect(form.getByTestId("enquiry-not-a-booking")).toHaveText(
       "This is a question, not a booking. Nothing is reserved and no time is held for you.",
     );
-    // Acts and length come from the wizard.
-    await expect(form.getByRole("checkbox", { name: "Piano" })).toBeChecked();
-    await expect(form.getByRole("checkbox", { name: "DJ" })).not.toBeChecked();
+    // Length comes from the wizard. There is no act field: the enquiry is for piano (stored below).
+    await expect(form.getByRole("checkbox", { name: "Piano" })).toHaveCount(0);
     await expect(form.getByLabel("Length (optional)")).toHaveValue("4");
 
     await form.getByLabel("Date you are asking about").fill(date);

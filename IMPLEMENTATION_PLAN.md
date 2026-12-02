@@ -1,6 +1,6 @@
 # Gig Booking App: Implementation Plan
 
-Version: 2026-11-16. Acts offered: DJ and Piano only. Audience: a coding agent implementing the app from scratch.
+Version: 2026-12-02 (piano-only scope change). Act offered: piano only. Audience: a coding agent implementing the app from scratch.
 
 ## 0. How to use this document
 
@@ -16,17 +16,18 @@ Version: 2026-11-16. Acts offered: DJ and Piano only. Audience: a coding agent i
 
 ## 1. Product summary
 
-A website for one musician who performs as a DJ and a pianist. A client:
+A website for one musician who plays live piano. A client:
 
-1. chooses one or both acts (DJ, Piano),
-2. chooses a length in hours,
-3. chooses a date from a calendar that shows only dates with a free slot,
-4. chooses a start time from the artist's free slots,
-5. enters contact and event details and sends a booking request.
+1. chooses a length in hours,
+2. chooses a date from a calendar that shows only dates with a free slot,
+3. chooses a start time from the artist's free slots,
+4. enters contact and event details and sends a booking request.
+
+The artist offers one act, piano. The data model keeps a list of acts (the `acts` table, and `booking_acts` for the acts of each booking) with a single active act, `piano`, so another act could be added later through settings. The public site offers no choice of act: every booking from the website is for the offered act, which is the first active act in settings order.
 
 The request holds the slot as `pending`. The artist accepts or declines in a private admin area. The artist's Google Calendar is the source of truth for when the artist is busy, and every request and gig is written to a dedicated "Gigs" calendar. After a gig, the client can leave a review, which is shown publicly once the artist approves it.
 
-The site also has a page for each act, a photo and video gallery, and an "ask anyway" enquiry form for dates that show no free slot. In admin the artist can add gigs agreed by phone and block dates off.
+The site also has a page for the piano act, a photo and video gallery, and an "ask anyway" enquiry form for dates that show no free slot. In admin the artist can add gigs agreed by phone and block dates off.
 
 There is one artist, one admin user, and no client accounts.
 
@@ -46,7 +47,7 @@ There is one artist, one admin user, and no client accounts.
 - Manual gigs: the artist adds a gig in admin (section 19).
 - Blocked dates: the artist blocks time in admin (section 20).
 - Gallery of photos and videos (section 21).
-- Search visibility: act pages, metadata, sitemap, structured data (section 22).
+- Search visibility: the piano page, metadata, sitemap, structured data (section 22).
 - Enquiries for dates that show no free slot (section 23).
 
 ### Out of scope (do not build)
@@ -55,7 +56,7 @@ There is one artist, one admin user, and no client accounts.
 - Contracts, e-signatures.
 - Client accounts or logins.
 - Song requests, chat, waitlists, recurring bookings.
-- Per-act time splits inside one gig. A gig is one continuous timeslot with a list of acts; the client describes any split in the notes field.
+- A choice of acts on the public site, and any act other than piano. A gig is one continuous timeslot for the offered act. Offering a second act to clients would be a change to this plan.
 - Push notifications from Google Calendar (use polling with a short cache).
 - A native mobile app. The site must be responsive instead.
 
@@ -149,7 +150,7 @@ Runs `db:migrate`, then, using the Supabase secret key:
 
 1. Ensures a confirmed Supabase Auth user exists for `ADMIN_EMAIL`. Creates it if missing. Never deletes users; if other users exist, prints a warning listing how many.
 2. Ensures a public Storage bucket named `gallery` exists.
-3. Verifies the seed data: one `settings` row, seven `bookable_hours` rows, and the acts `dj` and `piano`.
+3. Verifies the seed data: one `settings` row, seven `bookable_hours` rows, and the act `piano`.
 4. Prints a summary of what it created and what already existed, and reminds the owner of the one manual step: turning off "Allow new users to sign up" in the Supabase Authentication settings.
 
 It is safe to run any number of times.
@@ -174,8 +175,9 @@ All of these are stored in the database and editable in admin settings.
 | Bookable hours | 10:00 to 02:00, every weekday | Per-weekday window in which a gig may start and end. `closes_at <= opens_at` means it runs past midnight |
 | Slot step | 30 min | Spacing between offered start times |
 | Gig length | 1 to 8 hours, 30 min steps | What the client may choose |
-| Setup buffer | DJ 90 min, Piano 30 | Blocked before the gig. Use the largest value among the chosen acts |
-| Teardown buffer | DJ 60 min, Piano 15 | Blocked after the gig. Use the largest value among the chosen acts |
+| Acts | Piano only | The `acts` table holds one active act, `piano` (names, descriptions, buffers, active flag). Website bookings are for the first active act in settings order |
+| Setup buffer | Piano 30 min | Blocked before the gig. Stored per act; if a booking ever has more than one act, use the largest value among them |
+| Teardown buffer | Piano 15 min | Blocked after the gig. Stored per act; if a booking ever has more than one act, use the largest value among them |
 | Minimum notice | 48 hours | Earliest bookable start, measured from now |
 | Booking horizon | 540 days | Latest bookable date |
 | Pending expiry | 72 hours | Maximum time a request holds a slot unanswered |
@@ -225,7 +227,7 @@ getFreeSlots(input: {
 Algorithm:
 
 1. Take the bookable window for `date` in the artist's timezone. If the weekday is closed, return nothing. A gig that starts on `date` and ends after midnight belongs to `date`.
-2. `setup` is the largest `setup_min` among the chosen acts; `teardown` is the largest `teardown_min`.
+2. `setup` is the largest `setup_min` among the booking's acts (today only piano); `teardown` is the largest `teardown_min`.
 3. Generate candidate starts every slot step from the window start up to the window end minus `hours`.
 4. Keep a candidate when all of these hold:
    - the interval `[start - setup, start + hours + teardown)` overlaps no busy interval,
@@ -292,7 +294,7 @@ All request and response bodies are JSON. All timestamps are ISO 8601 in UTC. Va
 
 ### 8.1 Public
 
-**`GET /api/availability?month=YYYY-MM&hours=4&acts=dj,piano`**
+**`GET /api/availability?month=YYYY-MM&hours=4&acts=piano`**
 
 Returns which dates in the month have at least one free slot. One calendar query covers the whole month.
 
@@ -300,11 +302,13 @@ Returns which dates in the month have at least one free slot. One calendar query
 { "month": "2027-06", "dates": { "2027-06-01": true, "2027-06-02": false } }
 ```
 
-**`GET /api/availability?date=YYYY-MM-DD&hours=4&acts=dj,piano`**
+**`GET /api/availability?date=YYYY-MM-DD&hours=4&acts=piano`**
 
 ```json
 { "date": "2027-06-12", "slots": [ { "start": "2027-06-12T18:00:00Z", "end": "2027-06-12T22:00:00Z", "label": "20:00 – 00:00" } ] }
 ```
+
+`acts` names active acts only; the booking page sends the offered act (`piano`). Any other id, including an act that has been removed, gets 400.
 
 Both: 400 on invalid input, 503 when the calendar cannot be read.
 
@@ -312,7 +316,7 @@ Both: 400 on invalid input, 503 when the calendar cannot be read.
 
 ```json
 {
-  "acts": ["dj", "piano"],
+  "acts": ["piano"],
   "hours": 4,
   "start": "2027-06-12T18:00:00Z",
   "clientName": "…", "email": "…", "phone": "…",
@@ -354,13 +358,13 @@ Response 201:
 ```json
 {
   "desiredDate": "2027-06-12",
-  "acts": ["dj"], "hours": 4, "preferredStart": "20:00",
+  "acts": ["piano"], "hours": 4, "preferredStart": "20:00",
   "clientName": "…", "email": "…", "phone": "…", "message": "…",
   "locale": "mk", "consent": true, "website": ""
 }
 ```
 
-`acts`, `hours`, `preferredStart`, `phone` and `message` are optional. Same honeypot and rate limit as bookings. Stores a row in `enquiries` with status `new`, emails the artist and the client, and returns 201 `{ "ok": true }`. It never creates a booking or a calendar event (section 23).
+`acts`, `hours`, `preferredStart`, `phone` and `message` are optional; `acts`, when given, must name active acts (400 otherwise), as for bookings. Same honeypot and rate limit as bookings. Stores a row in `enquiries` with status `new`, emails the artist and the client, and returns 201 `{ "ok": true }`. It never creates a booking or a calendar event (section 23).
 
 ### 8.2 Admin
 
@@ -405,33 +409,33 @@ All public pages exist under `/mk` and `/en`. Every visible string comes from th
 
 | Page | Route | Contents |
 | --- | --- | --- |
-| Home | `/[locale]` | Top bar (artist name, links to Acts, Gallery and Reviews, MK/EN switch, "Check availability" button). Hero: small label "NOW BOOKING <year>", headline "DJ and piano. One artist.", one paragraph, primary button "Check availability", secondary button "Hear the acts", media area for a hero video. Two act cards (icon, name, description, link to the act's page). A few gallery items. Newest approved reviews. Footer with social links |
+| Home | `/[locale]` | Top bar (artist name, links to the piano page, Gallery and Reviews, MK/EN switch, "Check availability" button). Hero: small label "NOW BOOKING <year>", headline "Live piano for your event.", one paragraph, primary button "Check availability", secondary button "Hear the piano", media area for a hero video. One card for the piano act (icon, name, description, links to the piano page and to the Book page). A few gallery items. Newest approved reviews. Footer with social links |
 | Book | `/[locale]/book` | Heading and one-line explanation, then three panels side by side and a summary bar (below) |
-| Booking status | `/[locale]/booking/[code]` | Heading by status ("Request sent" when pending), explanation, a ticket-style card: code, status pill, acts, date, time and length, event type, venue. Shows the email used and a line asking the client to get in touch if it is wrong |
-| Reviews | `/[locale]/reviews` | Heading, average rating with stars and count, review cards (stars, text, display name, event type, acts, month of gig, artist reply if any), social links strip |
+| Booking status | `/[locale]/booking/[code]` | Heading by status ("Request sent" when pending), explanation, a ticket-style card: code, status pill, act, date, time and length, event type, venue. Shows the email used and a line asking the client to get in touch if it is wrong |
+| Reviews | `/[locale]/reviews` | Heading, average rating with stars and count, review cards (stars, text, display name, event type, act, month of gig, artist reply if any), social links strip |
 | Leave a review | `/[locale]/review/[token]` | Gig summary, star rating input, text area (1,000 characters), display name, submit. Friendly message for invalid or used links |
-| Act page | `/[locale]/[actId]` (`/mk/dj`, `/mk/piano`) | Heading, description, gallery items for that act, reviews of gigs that included it, button to book with the act preselected (section 22) |
-| Gallery | `/[locale]/gallery` | Grid of photos and videos with filters by act and event type, lightbox (section 21) |
+| Piano page | `/[locale]/piano` (`/mk/piano`, `/en/piano`) | Heading, description, gallery items marked with the piano act, reviews of piano gigs, button to the Book page (section 22). Any other act address is "not found" |
+| Gallery | `/[locale]/gallery` | Grid of photos and videos with filters by event type, lightbox (section 21) |
 | Privacy | `/[locale]/privacy` | What is stored, why, and for how long |
 
 ### 9.2 Book page detail
 
-Panel 1, "Acts and length":
-- Two toggle buttons, DJ and Piano, each with an icon and a selected indicator. At least one must be selected.
+There is no choice of act: the wizard starts with the length, and every request is for the offered act (section 1). The Book page takes no query parameters.
+
+Panel 1, "Length":
 - A stepper for hours with minus and plus buttons, showing the allowed range.
-- The query parameter `acts` (for example `/mk/book?acts=dj`) preselects acts.
 
 Panel 2, "Date":
 - Month calendar with previous and next buttons, Monday first.
-- Dates with at least one free slot for the current acts and length are selectable and outlined in the accent colour. All others are muted, struck through and not focusable.
-- Changing acts or length refetches the month.
-- Under the calendar, a link "Is your date not free? Ask anyway" opens the enquiry form (section 23), carrying over the acts and length already chosen. Show the same link when availability cannot be loaded.
+- Dates with at least one free slot for the current length are selectable and outlined in the accent colour. All others are muted, struck through and not focusable.
+- Changing the length refetches the month.
+- Under the calendar, a link "Is your date not free? Ask anyway" opens the enquiry form (section 23), carrying over the length and date already chosen. Show the same link when availability cannot be loaded.
 
 Panel 3, "Start time":
 - The chosen date as a heading, then one button per free slot showing the full range, for example `20:00 – 00:00`.
 - A note that every time already allows for setup and pack-down.
 
-Summary bar: the current selection in one line (acts, length, date, time range) and a "Continue to your details" button, enabled only when an act, a date and a start time are chosen.
+Summary bar: the current selection in one line (length, date, time range) and a "Continue to your details" button, enabled only when a date and a start time are chosen.
 
 Details step (same page, after Continue): name, email, phone, event type, venue name, venue address, guest count (optional), notes (optional), consent checkbox, submit. Disable the submit button while sending. On 409, show "That time was just taken" and reload the slots. On success, go to the status page.
 
@@ -544,7 +548,7 @@ Name: "After Hours". A dark, warm jazz-bar feel with one amber accent that alway
 | Secondary text | `#C9C3CF` |
 | Muted text, unavailable items | `#8C8794` |
 | Accent (buttons, free dates, selection) | `#F2A93B` |
-| Secondary accent, sparingly (DJ icon) | `#E0457B` |
+| Secondary accent, sparingly (errors and warnings) | `#E0457B` |
 
 - Type: Playfair Display for headings and large numbers, Inter for body and controls. Both must render Macedonian Cyrillic; verify that ѓ, ќ, ѕ, љ, њ and џ display correctly, and substitute a font that covers them if not.
 - Primary button: accent background, background-colour text, 12 px radius, at least 48 px tall.
@@ -560,7 +564,7 @@ Unit tests for `getFreeSlots`:
 
 - Empty day returns every step in the window; fully busy day returns none.
 - A busy event in the middle splits the day; buffers shrink the free starts on both sides.
-- A DJ booking removes more starts than a piano booking in the same gap.
+- Larger setup and teardown buffers remove more starts than smaller ones in the same gap (the piano act with its buffers changed).
 - A gig crossing midnight is offered on its start date and blocks the early hours of the next date.
 - A pending booking blocks; a declined, cancelled, expired or lapsed-pending one does not.
 - Minimum notice and booking horizon are enforced.
@@ -573,7 +577,7 @@ Integration tests run against the test database described in section 3, never ag
 
 Admin access tests: a login request for a non-admin email sends no email and returns the same response as one for the admin email; the email comparison ignores case and surrounding spaces; every admin route returns 401 without a session and with a session for another email; the login rate limit triggers.
 
-Feature tests: edge cases 13 to 18; a blocked whole day converts correctly on clock-change dates; a manual gig without an email gets no review request and sends no client emails; the enquiry rate limit triggers; uploads of the wrong type or over the size limit are refused; the sitemap lists public pages in both locales and no private route; status, review and admin pages carry `noindex`; every public page has a unique title and description in each locale.
+Feature tests: the piano-only scope (the page address of the removed act returns 404 in both languages, the sitemap lists `/piano` as the only act page, and the availability, booking and enquiry APIs refuse the removed act's id with 400); edge cases 13 to 18; a blocked whole day converts correctly on clock-change dates; a manual gig without an email gets no review request and sends no client emails; the enquiry rate limit triggers; uploads of the wrong type or over the size limit are refused; the sitemap lists public pages in both locales and no private route; status, review and admin pages carry `noindex`; every public page has a unique title and description in each locale.
 
 End-to-end (Playwright): a client completes a booking at phone width and at desktop width; the artist accepts it; the status page shows "accepted".
 
@@ -600,7 +604,7 @@ End-to-end (Playwright): a client completes a booking at phone width and at desk
 Use the defaults in this document and list these in `README.md` as awaiting the artist's confirmation.
 
 - Bookable hours for each weekday.
-- Setup and teardown minutes for each act.
+- Setup and teardown minutes for the piano.
 - Shortest and longest gig, and 30 or 60 minute length steps.
 - Minimum notice and booking horizon.
 - Whether a pending request holds the slot (default: yes).
@@ -618,10 +622,10 @@ Use the defaults in this document and list these in `README.md` as awaiting the 
 Purpose: the artist records a gig agreed by phone or in person, so it blocks time, appears on the calendar and can receive a review request.
 
 - Entry point: admin, Gigs, "Add gig".
-- Fields: acts (at least one), date, start time, length, client name, event type, venue name (all required); venue address, email, phone, guests, notes (optional); language for emails; checkbox "Email a confirmation to the client", enabled only when an email is entered.
+- Fields: act (at least one; preselected while only one act is active, as now with piano), date, start time, length, client name, event type, venue name (all required); venue address, email, phone, guests, notes (optional); language for emails; checkbox "Email a confirmation to the client", enabled only when an email is entered.
 - Stored as a booking with `source = 'manual'`, `status = 'accepted'`, `decided_at = now` and `expires_at = now` (unused for accepted bookings).
 - Not subject to bookable hours, minimum notice, booking horizon or the slot step. Any start minute is allowed. Past dates are allowed, to record a gig that already happened.
-- `block_range` uses the chosen acts' setup and teardown buffers, exactly as for website bookings.
+- `block_range` uses the act's setup and teardown buffers, exactly as for website bookings.
 - It must not overlap another pending or accepted booking. The database refuses it; show which booking clashes. There is no override.
 - Read the calendars fresh. If the gig overlaps a busy calendar event or a blocked period, show a warning with "Add anyway". This is the normal case when the artist already typed the gig into Google by hand; the warning suggests deleting that hand-made event, because the app creates its own.
 - Create a confirmed calendar event with the `bookingId` tag, unless the gig has already ended.
@@ -646,8 +650,8 @@ Purpose: show photos and videos from past gigs.
 
 Public:
 
-- `/[locale]/gallery`: a responsive grid ordered by `sort_order`, then newest first. Filter chips for act and for event type, showing only values that exist among published items.
-- The home page shows the first 6 published items. Each act page shows items with that `act_id`.
+- `/[locale]/gallery`: a responsive grid ordered by `sort_order`, then newest first. Filter chips for event type, showing only values that exist among published items. There is no act filter.
+- The home page shows the first 6 published items. The piano page shows items whose `act_id` is `piano`.
 - Clicking an item opens a lightbox with keyboard support (Escape closes, arrow keys move) and a focus trap.
 
 Photos:
@@ -671,14 +675,14 @@ Setup: `npm run db:setup` creates the public `gallery` bucket.
 
 ## 22. Search visibility
 
-Purpose: people searching for a DJ or pianist in the artist's area can find the site, and shared links look good.
+Purpose: people searching for a pianist in the artist's area can find the site, and shared links look good.
 
 - Render every public page on the server so its content is in the HTML. Regenerate pages when their content changes.
-- Act pages: one page per active act at `/[locale]/[actId]`, with a heading, description, gallery items for the act, reviews of gigs that included it, and a button to `/[locale]/book?acts=<actId>`.
-- Metadata: every public page has a unique title (about 60 characters) and description (about 155 characters) per locale, kept in the message files and using the artist's name and the service area from settings. Example title pattern: `[ACT] for weddings and events in [SERVICE AREA] | [YOUR NAME]`.
+- Piano page: `/[locale]/piano`, while the piano act is active, with a heading, description, gallery items for the act, reviews of gigs that included it, and a button to `/[locale]/book`. It is the only act page; any other act address is a real 404 and is not in the sitemap.
+- Metadata: every public page has a unique title (about 60 characters) and description (about 155 characters) per locale, kept in the message files and using the artist's name and the service area from settings. Example title pattern: `Live piano for weddings and events in [SERVICE AREA] | [YOUR NAME]`.
 - Language signals: correct `lang` on `<html>`, a canonical URL, and `hreflang` alternates for `mk`, `en` and `x-default`.
 - `sitemap.xml` lists the public pages in both locales. `robots.txt` allows them and disallows `/admin`, `/api`, booking status pages and review-link pages. Those private pages also carry `noindex`.
-- Sharing: Open Graph and Twitter card tags on every public page, with a default 1200 by 630 share image the artist can replace. Act pages may have their own.
+- Sharing: Open Graph and Twitter card tags on every public page, with a default 1200 by 630 share image the artist can replace. The piano page may have its own.
 - Structured data: JSON-LD on the home page describing the artist as a `Person` or `MusicGroup`, with name, URL, area served and `sameAs` set to the social links. Do not add rating or review markup.
 - Page quality: one `h1` per page, descriptive link text, alt text on images, explicit image sizes, lazy-loaded media.
 - `README.md` lists the artist's own steps: verify the site in Google Search Console, submit the sitemap, and create a Google Business Profile.
@@ -688,7 +692,7 @@ Purpose: people searching for a DJ or pianist in the artist's area can find the 
 Purpose: a client whose date shows no free slot can still ask, instead of leaving.
 
 - Entry points: the link under the calendar on the Book page, and the same link in the "availability can't be loaded" state.
-- Form: desired date (any future date within the booking horizon), name and email (required); acts, length, preferred start time, phone and message (optional); consent checkbox; honeypot. Acts and length are prefilled from the wizard.
+- Form: desired date (any future date within the booking horizon), name and email (required); length, preferred start time, phone and message (optional); consent checkbox; honeypot. Length and date are prefilled from the wizard. There is no act field: the enquiry is stored with the offered act.
 - `POST /api/enquiries` (section 8.1) stores the enquiry with status `new`.
 - An enquiry never holds a slot, never creates a calendar event and has no public status page. The confirmation screen and the acknowledgement email say plainly that it is a question and not a booking.
 - Emails: the artist gets the details; the client gets an acknowledgement.
@@ -697,7 +701,9 @@ Purpose: a client whose date shows no free slot can still ask, instead of leavin
 
 ## Appendix A: database migration
 
-This is the content of `supabase/migrations/0001_init.sql`, which is already in the repository. Apply it only through `npm run db:migrate` or `npm run db:setup` (section 3, Database automation). Tested on PostgreSQL 16. It creates nine tables: `settings`, `bookable_hours`, `acts`, `bookings`, `booking_acts`, `reviews`, `blocked_periods`, `enquiries` and `gallery_items`.
+This is the initial schema, `supabase/migrations/0001_init.sql`, which is already in the repository. Apply it only through `npm run db:migrate` or `npm run db:setup` (section 3, Database automation). Tested on PostgreSQL 16. It creates nine tables: `settings`, `bookable_hours`, `acts`, `bookings`, `booking_acts`, `reviews`, `blocked_periods`, `enquiries` and `gallery_items`.
+
+The seed data below is shown as it is after the piano-only scope change (2026-12-02): one act, `piano`. The file `0001_init.sql` was applied before that change and also seeded a second act; it is never edited. Migration `0011_piano_only.sql` removes that act, so every database ends with the seed shown here.
 
 ```sql
 -- Gig booking app: initial schema (PostgreSQL 15+, Supabase)
@@ -751,7 +757,7 @@ create table bookable_hours (
 );
 
 -- ---------------------------------------------------------------------------
--- acts: DJ, Piano
+-- acts: one active act, piano (another can be added later through settings)
 -- ---------------------------------------------------------------------------
 
 create table acts (
@@ -994,6 +1000,5 @@ insert into bookable_hours (weekday)
 select generate_series(1, 7);
 
 insert into acts (id, name_mk, name_en, setup_min, teardown_min, sort_order) values
-  ('dj',     'Диџеј',  'DJ',     90, 60, 1),
   ('piano',  'Пијано', 'Piano',  30, 15, 2);
 ```

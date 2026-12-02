@@ -228,7 +228,7 @@ function item(overrides: Partial<GalleryItem> = {}): GalleryItem {
     captionMk: "Свадба на езерото",
     captionEn: "Wedding by the lake",
     eventType: "wedding",
-    actId: "dj",
+    actId: "piano",
     sortOrder: 0,
     isPublished: true,
     createdAt: DateTime.utc(2026, 11, 1).plus({ minutes: seq }),
@@ -249,20 +249,15 @@ describe("public items and filters", () => {
     expect(JSON.stringify(video)).not.toContain("captionMk");
   });
 
-  it("offers only acts and event types that occur, acts in settings order", () => {
-    const acts = [
-      { id: "piano", sortOrder: 2 },
-      { id: "dj", sortOrder: 1 },
-      { id: "sax", sortOrder: 3 },
-    ];
+  it("offers only event types that occur, in the known order, and no act filter (piano only)", () => {
     const items = [
       { actId: "piano", eventType: "club" },
-      { actId: "dj", eventType: "wedding" },
+      { actId: null, eventType: "wedding" },
       { actId: null, eventType: null },
       { actId: "piano", eventType: "wedding" },
     ];
-    expect(galleryFilters(items, acts)).toEqual({ acts: ["dj", "piano"], eventTypes: ["wedding", "club"] });
-    expect(galleryFilters([], acts)).toEqual({ acts: [], eventTypes: [] });
+    expect(galleryFilters(items)).toEqual({ eventTypes: ["wedding", "club"] });
+    expect(galleryFilters([])).toEqual({ eventTypes: [] });
   });
 
   it("a photo cannot be published without both captions; a video can", () => {
@@ -327,7 +322,7 @@ function fakes(options: { failInsert?: boolean; failUpdate?: boolean; failRemove
     publicUrl: url,
   };
   const settings = { galleryMaxUploadMb: 8, videoHosts: ["youtube", "vimeo"] } as unknown as Settings;
-  const acts = [{ id: "dj" }, { id: "piano" }] as Act[];
+  const acts = [{ id: "piano" }] as Act[];
   const logs: string[] = [];
   const service = createGalleryService({
     store,
@@ -343,7 +338,7 @@ function fakes(options: { failInsert?: boolean; failUpdate?: boolean; failRemove
 const fields = (over: Partial<GalleryFields> = {}): GalleryFields => ({
   captionMk: "Свадба",
   captionEn: "Wedding",
-  actId: "dj",
+  actId: "piano",
   eventType: "wedding",
   sortOrder: 0,
   isPublished: true,
@@ -486,7 +481,7 @@ describe("POST /api/admin/gallery/upload handler", () => {
     for (const [k, v] of Object.entries(extra)) form.set(k, v);
     return form;
   };
-  const published = { captionMk: "Свадба", captionEn: "Wedding", actId: "dj", eventType: "wedding", isPublished: "true" };
+  const published = { captionMk: "Свадба", captionEn: "Wedding", actId: "piano", eventType: "wedding", isPublished: "true" };
 
   it("refuses a body clearly over the limit from its Content-Length, without reading it", async () => {
     const f = fakes();

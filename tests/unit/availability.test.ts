@@ -23,10 +23,10 @@ const settings: GetFreeSlotsInput["settings"] = {
   horizonDays: 540,
 };
 
-const actConfig = [
-  { id: "dj", setupMin: 90, teardownMin: 60 },
-  { id: "piano", setupMin: 30, teardownMin: 15 },
-];
+// Piano is the only act (seed data: setup 30, teardown 15).
+const actConfig = [{ id: "piano", setupMin: 30, teardownMin: 15 }];
+// The same act after the artist lengthens its buffers in settings.
+const longBuffers = [{ id: "piano", setupMin: 90, teardownMin: 60 }];
 
 function weekHours(overrides: Partial<Record<number, Partial<BookableHours>>> = {}): BookableHours[] {
   return [1, 2, 3, 4, 5, 6, 7].map((weekday) => ({
@@ -111,44 +111,51 @@ describe("getFreeSlots: busy events and buffers", () => {
     expect(startTimes(result)).not.toContain("13:00");
   });
 
-  it("a DJ booking removes more starts than a piano booking in the same gap", () => {
+  it("larger setup and teardown buffers remove more starts in the same gap", () => {
     const piano = startTimes(slots({ hours: 2, acts: ["piano"], busy }));
-    const dj = startTimes(slots({ hours: 2, acts: ["dj"], busy }));
-    // DJ: setup 90, teardown 60. Last start before 12:00, first start after 17:30.
-    expect(dj).toEqual([...halfHourStarts("10:00", "12:00"), ...halfHourStarts("17:30", "00:00")]);
-    expect(dj.length).toBeLessThan(piano.length);
-    expect(dj.every((t) => piano.includes(t))).toBe(true);
+    const long = startTimes(slots({ hours: 2, acts: ["piano"], busy, actConfig: longBuffers }));
+    // Setup 90, teardown 60. Last start before 12:00, first start after 17:30.
+    expect(long).toEqual([...halfHourStarts("10:00", "12:00"), ...halfHourStarts("17:30", "00:00")]);
+    expect(long.length).toBeLessThan(piano.length);
+    expect(long.every((t) => piano.includes(t))).toBe(true);
   });
 
-  it("uses the largest buffers among the chosen acts", () => {
-    expect(buffersFor(["dj", "piano"], actConfig)).toEqual({ setupMin: 90, teardownMin: 60 });
-    const both = startTimes(slots({ hours: 2, acts: ["piano", "dj"], busy }));
-    const dj = startTimes(slots({ hours: 2, acts: ["dj"], busy }));
-    expect(both).toEqual(dj);
+  it("uses the largest buffers if a booking ever has more than one act", () => {
+    // Only piano is offered; the acts table could hold another act later (plan section 4).
+    const withSecondAct = [...actConfig, { id: "second", setupMin: 90, teardownMin: 60 }];
+    expect(buffersFor(["piano", "second"], withSecondAct)).toEqual({ setupMin: 90, teardownMin: 60 });
+    const both = startTimes(slots({ hours: 2, acts: ["piano", "second"], busy, actConfig: withSecondAct }));
+    const long = startTimes(slots({ hours: 2, acts: ["piano"], busy, actConfig: longBuffers }));
+    expect(both).toEqual(long);
   });
 });
 
 describe("getFreeSlots: gigs crossing midnight", () => {
   it("offers a gig crossing midnight on its start date", () => {
-    const result = slots({ hours: 4, acts: ["dj"] });
+    const result = slots({ hours: 4, acts: ["piano"] });
     const last = result[result.length - 1];
     expect(formatSlotLabel(last, ZONE)).toBe("22:00 – 02:00");
     expect(last.end.setZone(ZONE).toISODate()).toBe("2027-06-13");
   });
 
   it("blocks the early hours of the next date", () => {
-    // Saturday 22:00 to Sunday 02:00 DJ gig. Its block range runs 20:30 to 03:00.
+    // Saturday 22:00 to Sunday 02:00 piano gig. Its block range runs 21:30 to 02:15.
     const gig = { start: local("2027-06-12T22:00"), end: local("2027-06-13T02:00") };
-    const busy = [blockRangeFor(gig, buffersFor(["dj"], actConfig))];
     // Open Sunday (weekday 7) from 00:00 to 06:00 so the early hours are bookable.
     const bookableHours = weekHours({ 7: { opensAt: "00:00", closesAt: "06:00" } });
 
-    const dj = slots({ date: "2027-06-13", hours: 1, acts: ["dj"], busy, bookableHours });
-    // Setup 90 min after 03:00 means 04:30; the gig must end by 06:00.
-    expect(startTimes(dj)).toEqual(["04:30", "05:00"]);
-
+    const busy = [blockRangeFor(gig, buffersFor(["piano"], actConfig))];
     const piano = slots({ date: "2027-06-13", hours: 1, acts: ["piano"], busy, bookableHours });
-    expect(startTimes(piano)).toEqual(["03:30", "04:00", "04:30", "05:00"]);
+    // Setup 30 min after 02:15 means 02:45, so 03:00 on the half hour; the gig must end by 06:00.
+    expect(startTimes(piano)).toEqual(["03:00", "03:30", "04:00", "04:30", "05:00"]);
+
+    // With 90/60 buffers the same gig blocks until 03:00, and setup 90 min means 04:30.
+    const longBusy = [blockRangeFor(gig, buffersFor(["piano"], longBuffers))];
+    const long = slots({ date: "2027-06-13", hours: 1, acts: ["piano"], busy: longBusy, bookableHours, actConfig: longBuffers });
+    expect(startTimes(long)).toEqual(["04:30", "05:00"]);
+    // A later booking with the default buffers next to that longer block: first start 03:30.
+    const nextToLong = slots({ date: "2027-06-13", hours: 1, acts: ["piano"], busy: longBusy, bookableHours });
+    expect(startTimes(nextToLong)).toEqual(["03:30", "04:00", "04:30", "05:00"]);
 
     const free = slots({ date: "2027-06-13", hours: 1, acts: ["piano"], bookableHours });
     expect(startTimes(free)[0]).toBe("00:00");
@@ -156,9 +163,9 @@ describe("getFreeSlots: gigs crossing midnight", () => {
 });
 
 describe("getFreeSlots: bookings in the busy list", () => {
-  // A booking 20:00 to 00:00 with DJ buffers.
+  // A piano booking 20:00 to 00:00 with its buffers.
   const gig = { start: local("2027-06-12T20:00"), end: local("2027-06-13T00:00") };
-  const blockRange = blockRangeFor(gig, buffersFor(["dj"], actConfig));
+  const blockRange = blockRangeFor(gig, buffersFor(["piano"], actConfig));
   const later = NOW.plus({ hours: 72 });
   const earlier = NOW.minus({ minutes: 1 });
 
@@ -273,7 +280,7 @@ describe("getFreeSlots: clock-change dates (edge case 6)", () => {
   });
 
   it("2027-03-27: a late gig with the default window ends at the real instant 02:00 would have been", () => {
-    const result = slots({ date: "2027-03-27", hours: 4, acts: ["dj"], now: winterNow });
+    const result = slots({ date: "2027-03-27", hours: 4, acts: ["piano"], now: winterNow });
     const last = result[result.length - 1];
     expect(formatSlotLabel(last, ZONE)).toBe("22:00 – 03:00");
     expect(last.start.toISO()).toBe("2027-03-27T21:00:00.000Z");
@@ -281,7 +288,7 @@ describe("getFreeSlots: clock-change dates (edge case 6)", () => {
   });
 
   it("2027-10-30: a late gig with the default window ends at the first 02:00", () => {
-    const result = slots({ date: "2027-10-30", hours: 4, acts: ["dj"], now: summerNow });
+    const result = slots({ date: "2027-10-30", hours: 4, acts: ["piano"], now: summerNow });
     const last = result[result.length - 1];
     expect(formatSlotLabel(last, ZONE)).toBe("22:00 – 02:00");
     expect(last.end.toISO()).toBe("2027-10-31T00:00:00.000Z");

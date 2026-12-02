@@ -11,7 +11,7 @@ function row(overrides: Partial<PublicBookingRow> = {}): PublicBookingRow {
   return {
     code: "K7M2Q9XWTA",
     status: "pending",
-    actIds: ["dj", "piano"],
+    actIds: ["piano"],
     start: START,
     end: START.plus({ hours: 4 }),
     expiresAt: NOW.plus({ hours: 72 }),
@@ -42,7 +42,7 @@ describe("publicBooking", () => {
     expect(publicBookingJson(b)).toEqual({
       code: "K7M2Q9XWTA",
       status: "pending",
-      acts: ["dj", "piano"],
+      acts: ["piano"],
       start: "2027-06-12T18:00:00Z",
       end: "2027-06-12T22:00:00Z",
       eventType: "Wedding",

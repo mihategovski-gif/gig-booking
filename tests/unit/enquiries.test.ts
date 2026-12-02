@@ -12,8 +12,7 @@ import { enquiryRequestSchema, invalidEnquiryFields } from "@/lib/enquiry-reques
 import { createRateLimiter, ENQUIRY_RATE_LIMIT } from "@/lib/rate-limit";
 
 const ACTS = [
-  { id: "dj", nameMk: "Диџеј", nameEn: "DJ", descriptionMk: "", descriptionEn: "", setupMin: 90, teardownMin: 60, isActive: true, sortOrder: 1 },
-  { id: "piano", nameMk: "Пијано", nameEn: "Piano", descriptionMk: "", descriptionEn: "", setupMin: 30, teardownMin: 15, isActive: true, sortOrder: 2 },
+  { id: "piano", nameMk: "Пијано", nameEn: "Piano", descriptionMk: "", descriptionEn: "", setupMin: 30, teardownMin: 15, isActive: true, sortOrder: 1 },
   { id: "sax", nameMk: "Саксофон", nameEn: "Sax", descriptionMk: "", descriptionEn: "", setupMin: 10, teardownMin: 10, isActive: false, sortOrder: 3 },
 ];
 const CTX = { appUrl: "https://booking.example.test", zone: "Europe/Skopje", acts: ACTS };
@@ -45,7 +44,7 @@ const CONFIG: AvailabilityConfig = {
 
 const BODY = {
   desiredDate: "2027-06-12",
-  acts: ["dj"],
+  acts: ["piano"],
   hours: 4,
   preferredStart: "20:00",
   clientName: "Ana Petrovska",
@@ -63,7 +62,7 @@ const ENQUIRY: Enquiry = {
   desiredDate: "2027-06-12",
   preferredStart: "20:00",
   hours: 4.5,
-  actIds: ["piano", "dj"],
+  actIds: ["piano"],
   clientName: "Ana <Petrovska>",
   email: "ana@example.com",
   phone: null,
@@ -96,13 +95,13 @@ describe("enquiryRequestSchema", () => {
     expect(bad({ preferredStart: "25:00" })).toEqual(["preferredStart"]);
     expect(bad({ phone: "123" })).toEqual(["phone"]);
     expect(bad({ message: "x".repeat(2001) })).toEqual(["message"]);
-    expect(bad({ acts: ["dj", "dj"] })).toEqual(["acts"]);
+    expect(bad({ acts: ["piano", "piano"] })).toEqual(["acts"]);
   });
 });
 
 describe("enquiryFieldErrors (checks that need the settings)", () => {
   const check = (patch: Partial<{ desiredDate: string; acts: string[]; hours: number | null }>) =>
-    enquiryFieldErrors({ desiredDate: "2027-06-12", acts: ["dj"], hours: 4, ...patch }, CONFIG, NOW);
+    enquiryFieldErrors({ desiredDate: "2027-06-12", acts: ["piano"], hours: 4, ...patch }, CONFIG, NOW);
 
   it("allows any date from today (artist's timezone) to the end of the booking horizon", () => {
     expect(check({})).toEqual({});
@@ -115,7 +114,8 @@ describe("enquiryFieldErrors (checks that need the settings)", () => {
 
   it("allows only offered acts and offered lengths; both may be left out", () => {
     expect(check({ acts: [] })).toEqual({});
-    expect(check({ acts: ["dj", "piano"] })).toEqual({});
+    expect(check({ acts: ["piano"] })).toEqual({});
+    expect(check({ acts: ["dj"] }).acts).toBeTruthy(); // removed in the piano-only scope change
     expect(check({ acts: ["sax"] }).acts).toBeTruthy(); // exists but switched off
     expect(check({ acts: ["harp"] }).acts).toBeTruthy();
     expect(check({ hours: null })).toEqual({});
@@ -208,7 +208,7 @@ describe("enquiry emails", () => {
     expect(mail.subject).toBe("Your question about Saturday, 12 June 2027");
     expect(mail.text).toContain("This is a question, not a booking: nothing is reserved and no time is held for you.");
     expect(mail.text).toContain("The artist will reply to you directly by email or phone.");
-    expect(mail.text).toContain("Act: DJ + Piano"); // settings order
+    expect(mail.text).toContain("Act: Piano");
     expect(mail.text).toContain("Length: 4.5 h");
     expect(mail.text).toContain("Preferred start: 20:00");
     expect(mail.text).not.toContain("/booking/");

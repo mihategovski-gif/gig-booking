@@ -20,7 +20,7 @@ const iso = (dt: DateTime) => dt.toUTC().toISO({ suppressMilliseconds: true })!;
 
 function request(overrides: Partial<BookingRequest> = {}): BookingRequest {
   return {
-    acts: ["dj", "piano"],
+    acts: ["piano"],
     hours: 4,
     start: iso(local(DATE, "20:00")),
     clientName: "Ana Petrovska",
@@ -64,14 +64,14 @@ describe.skipIf(!available)("booking creation (integration)", () => {
     expect(row.source).toBe("web");
     expect(ts(row.starts_at).equals(start)).toBe(true);
     expect(ts(row.ends_at).equals(start.plus({ hours: 4 }))).toBe(true);
-    // DJ + piano: the larger buffers, 90 minutes before and 60 after.
+    // Piano buffers: 30 minutes before and 15 after.
     const [lo, hi] = String(row.block_range_text).slice(2, -2).split('","').map((s) => ts(s));
-    expect(lo.equals(start.minus({ minutes: 90 }))).toBe(true);
-    expect(hi.equals(start.plus({ hours: 5 }))).toBe(true);
+    expect(lo.equals(start.minus({ minutes: 30 }))).toBe(true);
+    expect(hi.equals(start.plus({ hours: 4, minutes: 15 }))).toBe(true);
     // 30 days ahead: the 72-hour pending expiry applies, not the 24-hour cutoff.
     const expires = ts(row.expires_at);
     expect(expires >= before.plus({ hours: 72 }) && expires <= DateTime.utc().plus({ hours: 72 })).toBe(true);
-    expect(row.act_ids).toEqual(["dj", "piano"]);
+    expect(row.act_ids).toEqual(["piano"]);
     expect(row.guests).toBe(180);
     expect(row.locale).toBe("en");
 
@@ -81,7 +81,7 @@ describe.skipIf(!available)("booking creation (integration)", () => {
     const event = env.calendar.events.get("evt1")!;
     expect(event.calendarId).toBe(GIGS_CALENDAR);
     const resource = bookingEventResource(event.input);
-    expect(resource.summary).toBe("PENDING · Диџеј + Пијано · Wedding");
+    expect(resource.summary).toBe("PENDING · Пијано · Wedding");
     expect(resource.status).toBe("tentative");
     expect(resource.extendedProperties?.private?.bookingId).toBe(row.id);
     expect(resource.location).toBe("Lake Hotel, Quay 1, Ohrid");
@@ -95,7 +95,7 @@ describe.skipIf(!available)("booking creation (integration)", () => {
     // Both emails: the artist's in Macedonian, the client's in the booking's language.
     expect(env.mailbox.map((m) => m.to).sort()).toEqual([ADMIN_EMAIL, "ana@example.com"].sort());
     const artist = env.mailbox.find((m) => m.to === ADMIN_EMAIL)!;
-    expect(artist.subject).toMatch(/^Ново барање: Диџеј \+ Пијано · /);
+    expect(artist.subject).toMatch(/^Ново барање: Пијано · /);
     expect(artist.text).toContain(`${APP_URL}/admin#booking-${result.code}`);
     expect(artist.text).toContain("ana@example.com");
     const client = env.mailbox.find((m) => m.to === "ana@example.com")!;
@@ -213,7 +213,7 @@ describe.skipIf(!available)("booking creation (integration)", () => {
   });
 
   it("edge case 9: an event added seconds before submit blocks the booking (no cache)", async () => {
-    const input = { date: DATE, hours: 4, acts: ["dj", "piano"] };
+    const input = { date: DATE, hours: 4, acts: ["piano"] };
     const before = await env.availability.dateSlots(input);
     expect(before.slots.map((s) => s.start)).toContain(iso(local(DATE, "20:00")));
 
@@ -225,6 +225,14 @@ describe.skipIf(!available)("booking creation (integration)", () => {
     expect((await env.service.createRequest(request())).kind).toBe("slot_taken");
     expect(await env.count()).toBe(0);
     expect(env.mailbox).toHaveLength(0);
+  });
+
+  it("piano only: the act removed by migration 0011 is refused, and nothing is stored or sent", async () => {
+    await expect(env.service.createRequest(request({ acts: ["dj"] }))).rejects.toBeInstanceOf(AvailabilityInputError);
+    await expect(env.service.createRequest(request({ acts: ["piano", "dj"] }))).rejects.toBeInstanceOf(AvailabilityInputError);
+    expect(await env.count()).toBe(0);
+    expect(env.mailbox).toHaveLength(0);
+    expect(env.calendar.events.size).toBe(0);
   });
 
   it("a gig that starts after midnight belongs to the evening before", async () => {

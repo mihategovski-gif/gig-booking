@@ -1,6 +1,6 @@
 # Instructions for coding agents
 
-This repository will hold a gig booking website for one musician (DJ and piano). Nothing is built yet.
+This repository will hold a gig booking website for one musician (piano only). Nothing is built yet.
 
 ## Source of truth
 

@@ -1,6 +1,6 @@
 // Milestone 12, "done when": unique titles and descriptions in both
 // languages; sitemap and robots are served; private pages are noindex;
-// structured data validates. Plus the act pages, canonical and hreflang
+// structured data validates. Plus the piano page, canonical and hreflang
 // links, share tags and the share image. Everything is read from the running
 // site; nothing is written. Addresses are expected to start with APP_URL.
 import { expect, test } from "@playwright/test";
@@ -11,7 +11,7 @@ import { DEPLOYED } from "./helpers";
 
 const BASE = DEPLOYED ? siteBaseUrl(process.env.E2E_BASE_URL) : siteBaseUrl(process.env.APP_URL);
 const LOCALES = ["mk", "en"] as const;
-const PUBLIC = ["/", "/book", "/gallery", "/reviews", "/privacy", "/dj", "/piano"];
+const PUBLIC = ["/", "/book", "/gallery", "/reviews", "/privacy", "/piano"];
 const pageUrl = (locale: string, path: string) => `/${locale}${path === "/" ? "" : path}`;
 
 test.beforeEach(({}, testInfo) => {
@@ -100,7 +100,7 @@ test("private pages are noindex: booking status, review links, admin and the API
     await expect(page.locator('link[rel="canonical"]'), path).toHaveCount(0);
     await expect(page.locator('meta[property="og:url"]'), path).toHaveCount(0);
   }
-  const api = ["/api/reviews", "/api/bookings/K7M2Q9XWTA", "/api/availability?month=2027-06&hours=4&acts=dj", "/api/admin/bookings"];
+  const api = ["/api/reviews", "/api/bookings/K7M2Q9XWTA", "/api/availability?month=2027-06&hours=4&acts=piano", "/api/admin/bookings"];
   for (const path of api) {
     const response = await request.get(path);
     expect(response.headers()["x-robots-tag"], path).toBe("noindex, nofollow");
@@ -115,7 +115,7 @@ test("sitemap.xml lists the public pages in both languages and no private route"
   const xml = await response.text();
   const locs = [...xml.matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => m[1]);
   const acts = (await activeActs()).map((a) => `/${a.id}`);
-  const expected = [...PUBLIC.filter((p) => !["/dj", "/piano"].includes(p)), ...acts].flatMap((p) => LOCALES.map((l) => `${BASE}${pageUrl(l, p)}`));
+  const expected = [...PUBLIC.filter((p) => p !== "/piano"), ...acts].flatMap((p) => LOCALES.map((l) => `${BASE}${pageUrl(l, p)}`));
   expect([...locs].sort()).toEqual([...expected].sort());
   for (const loc of locs) {
     expect(loc.startsWith(`${BASE}/`)).toBe(true);
@@ -161,27 +161,42 @@ test("structured data on the home page describes the artist, with no rating or r
   }
 });
 
-test("act pages: heading, booking button with the act chosen, linked from the home page; other addresses are 404", async ({ page, request }) => {
+test("the piano page: heading, booking button, linked from the home page and the top bar; other act addresses are 404", async ({ page, request }) => {
+  // Piano only (scope change 2026-12-02): the one active act.
+  expect((await activeActs()).map((a) => a.id)).toEqual(["piano"]);
   for (const act of await activeActs()) {
     for (const locale of LOCALES) {
       const name = locale === "mk" ? act.name_mk : act.name_en;
       await page.goto(`/${locale}/${act.id}`);
       await expect(page.getByRole("heading", { level: 1 })).toHaveText(name);
       const book = page.getByRole("main").getByRole("link", { name: locale === "mk" ? `Резервирај ${name}` : `Book ${name}` });
-      await expect(book).toHaveAttribute("href", `/${locale}/book?acts=${act.id}`);
+      await expect(book).toHaveAttribute("href", `/${locale}/book`);
+      const topBar = page.getByRole("navigation").getByRole("link", { name, exact: true });
+      await expect(topBar).toHaveAttribute("href", `/${locale}/${act.id}`);
       await page.goto(`/${locale}`);
       const more = page.getByRole("link", { name: locale === "mk" ? `Повеќе за настапот: ${name}` : `More about the ${name} set` });
       await expect(more).toHaveAttribute("href", `/${locale}/${act.id}`);
     }
   }
-  await page.goto("/en/dj");
+  await page.goto("/en/piano");
   await page.getByRole("main").getByRole("link", { name: /^Book / }).click();
-  await expect(page).toHaveURL(/\/en\/book\?acts=dj$/);
-  await expect(page.getByRole("button", { name: /DJ/ })).toHaveAttribute("aria-pressed", "true");
+  await expect(page).toHaveURL(/\/en\/book$/);
+  await expect(page.getByTestId("hours")).toBeVisible();
 
-  for (const path of ["/en/saxophone", "/mk/booking", "/en/review", "/mk/admin"]) {
+  // The removed act has no page in either language, and is not linked from the home page.
+  for (const path of ["/mk/dj", "/en/dj", "/en/saxophone", "/mk/booking", "/en/review", "/mk/admin"]) {
     expect((await request.get(path)).status(), path).toBe(404);
   }
+  for (const locale of LOCALES) {
+    await page.goto(`/${locale}`);
+    await expect(page.locator(`a[href$="/${locale}/dj"]`)).toHaveCount(0);
+  }
+  // An old shared link with the removed query parameter still opens the wizard, for piano.
+  await page.goto("/en/book?acts=dj");
+  await expect(page.getByTestId("hours")).toBeVisible();
+  await expect(page.getByRole("button", { name: /^DJ/ })).toHaveCount(0);
+  // The API refuses the removed act.
+  expect((await request.get("/api/availability?month=2027-06&hours=4&acts=dj")).status()).toBe(400);
 });
 
 test("the default share image is served at 1200 x 630", async ({ request }) => {

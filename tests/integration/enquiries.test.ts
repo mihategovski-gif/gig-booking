@@ -214,8 +214,12 @@ describe.skipIf(!available)("enquiries (integration)", () => {
     expect(await refused({ desiredDate: today.plus({ days: 541 }).toISODate()! })).toEqual(["desiredDate"]);
     expect(await refused({ acts: ["harp"] })).toEqual(["acts"]);
     expect(await refused({ hours: 8.5 })).toEqual(["hours"]);
-    await t.db.query("update acts set is_active = false where id = 'dj'");
+    // The act removed in the piano-only scope change (migration 0011) is refused.
     expect(await refused({ acts: ["dj"] })).toEqual(["acts"]);
+    // So is piano while it is switched off in settings.
+    await t.db.query("update acts set is_active = false where id = 'piano'");
+    expect(await refused({ acts: ["piano"] })).toEqual(["acts"]);
+    await t.db.query("update acts set is_active = true where id = 'piano'");
     expect(await enquiryRows()).toEqual([]);
     expect(env.mailbox).toEqual([]);
 

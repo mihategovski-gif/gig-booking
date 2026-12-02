@@ -285,13 +285,11 @@ export function toPublicItem(item: GalleryItem, locale: "mk" | "en", publicUrl: 
   };
 }
 
-/** Filter chips: only acts and event types that occur among the items (section 21), acts in settings order. */
-export function galleryFilters(items: Pick<PublicGalleryItem, "actId" | "eventType">[], acts: Pick<Act, "id" | "sortOrder">[]) {
-  const actIds = new Set(items.map((i) => i.actId).filter((a): a is string => !!a));
+/** Filter chips: only event types that occur among the items (section 21). There is no act filter: piano is the only act. */
+export function galleryFilters(items: Pick<PublicGalleryItem, "eventType">[]) {
   const types = new Set(items.map((i) => i.eventType).filter((t): t is string => !!t));
   const known = GALLERY_EVENT_TYPES as readonly string[];
   return {
-    acts: [...acts].sort((a, b) => a.sortOrder - b.sortOrder).map((a) => a.id).filter((id) => actIds.has(id)),
     eventTypes: [...types].sort((a, b) => {
       const ia = known.indexOf(a);
       const ib = known.indexOf(b);
