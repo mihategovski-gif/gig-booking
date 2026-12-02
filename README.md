@@ -108,7 +108,7 @@ Sign-in emails are sent by Supabase (Authentication > Emails), not Resend. Supab
 
 **Opening the link on another device** (for example requesting it on a laptop and opening the email on a phone): the standard link only works in the browser that asked for it. To make links work anywhere, in Supabase: Authentication > Emails > Templates > Magic link, replace `{{ .ConfirmationURL }}` in the message with `{{ .RedirectTo }}?token_hash={{ .TokenHash }}&type=magiclink` and save. The site accepts both forms.
 
-**Where links lead.** Supabase sends people back only to its "Site URL" (Authentication > URL Configuration), currently `http://localhost:3000`, or to addresses listed under "Redirect URLs". When the site goes live (milestone 13), set the Site URL to the live address and add `http://localhost:3000/**` to the Redirect URLs.
+**Where links lead.** Supabase sends people back only to its "Site URL" (Authentication > URL Configuration), currently `http://localhost:3000`, or to addresses listed under "Redirect URLs". When the site goes live (milestone 14), set the Site URL to the live address and add `http://localhost:3000/**` to the Redirect URLs.
 
 ### Sending sign-in emails with Resend
 
@@ -161,7 +161,7 @@ Emails it sends are real, as on the live site ("your request has lapsed", review
 node -e "console.log(require('crypto').randomBytes(32).toString('base64url'))"
 ```
 
-and put the same value in `.env.local` and, in milestone 13, in Netlify's environment variables. Then `npm run cron:hourly -- --url https://your-site.netlify.app` makes the live site run the job now. `npm run cron:hourly` without `--url` does not need the secret.
+and put the same value in `.env.local` and, in milestone 14, in Netlify's environment variables. Then `npm run cron:hourly -- --url https://your-site.netlify.app` makes the live site run the job now. `npm run cron:hourly` without `--url` does not need the secret.
 
 ## Public pages
 
@@ -355,11 +355,16 @@ So that people searching for a pianist in your area find the site, and shared li
 
 ## Deployment
 
-To be written by the agent in milestone 13.
+To be written by the agent in milestone 14.
 
 ## Decisions
 
 Decisions the agent made that the plan does not cover. Newest first.
+
+- 2026-12-02, client cancel and reschedule (planned, not built yet):
+  - **Owner's rules**: a client may cancel or reschedule a confirmed gig online up to 3 days before it; a new date must also be at least 3 days away, and the artist must be free at the new time. Changes that pass take effect immediately (owner's choice), the artist gets an email. Both the old and the new date must meet the deadline (owner's choice). Days are local calendar dates in Skopje time, so for a gig on the 20th the last day is the 17th (owner's choice). Plan section 24, with edge cases 19 to 25.
+  - **Defaults the agent chose**, listed in plan section 18: a pending request can be withdrawn at any time; a reschedule keeps the length; actions need a one-time link emailed to the booking's address (valid 60 minutes), because the status link is often forwarded; contact email and phone in Settings, used as Reply-To on client emails (fixing "reply to this email" replies that went to the sending address); the artist's Cancel gets "At the client's request".
+  - **Milestones**: this is the new milestone 13; Hardening and deployment moved to 14.
 
 - 2026-12-02, scope change before milestone 13:
   - **Piano only** (owner's instruction, a change to the plan, which offered DJ and piano). `IMPLEMENTATION_PLAN.md` now describes a piano-only site everywhere: product summary, settings and buffers, the booking wizard (no act choice; it starts with the length), screens, the API examples, the piano page as the only act page, search texts, tests and the seed data. The `acts` and `booking_acts` tables stay, with one active act, `piano`, so another act could be added later.

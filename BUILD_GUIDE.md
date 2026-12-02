@@ -171,7 +171,7 @@ Then open `http://localhost:3000/mk`. Stop it with Ctrl+C. Run the tests with `n
 
 ## Step 5: Build milestone by milestone
 
-Approve a milestone only after doing its check yourself. Milestones 1 to 8 give a complete booking site with reviews; 9 to 12 add the extras; 13 puts it online.
+Approve a milestone only after doing its check yourself. Milestones 1 to 8 give a complete booking site with reviews; 9 to 13 add the extras; 14 puts it online.
 
 | # | What gets built | Have ready | How you check it yourself |
 | --- | --- | --- | --- |
@@ -187,7 +187,8 @@ Approve a milestone only after doing its check yourself. Milestones 1 to 8 give 
 | 10 | "Ask anyway" enquiries | Nothing | Send an enquiry for a full date: it appears in admin, both emails arrive, no slot is held. Turn it into a gig. |
 | 11 | Gallery | Nothing | Upload a photo and add a video link. Both show and filter correctly. A wrong file type is refused. |
 | 12 | Act pages and search visibility | Your city in admin settings | `/mk/piano` and `/en/piano` open. `/sitemap.xml` and `/robots.txt` open. View source shows each page's own title and description. |
-| 13 | Final checks and deployment | Step 6 | Every test passes and a full real booking works on the live address. |
+| 13 | Client cancel and reschedule | Contact email and phone in admin settings | Make a test booking and accept it. On its status page press "Cancel or change", open the emailed link, move the gig to another free time, then cancel it. Your Gigs calendar follows each step. A gig 2 days away offers no change. |
+| 14 | Final checks and deployment | Step 6 | Every test passes and a full real booking works on the live address. |
 
 Before launch, ask the agent for a script that deletes test bookings, reviews and enquiries, and remove the test events from your Gigs calendar.
 

@@ -1,6 +1,6 @@
 # Gig Booking App: Implementation Plan
 
-Version: 2026-12-02 (piano-only scope change; up to several admin addresses). Act offered: piano only. Audience: a coding agent implementing the app from scratch.
+Version: 2026-12-02 (piano-only scope change; up to several admin addresses; client cancel and reschedule). Act offered: piano only. Audience: a coding agent implementing the app from scratch.
 
 ## 0. How to use this document
 
@@ -27,7 +27,7 @@ The artist offers one act, piano. The data model keeps a list of acts (the `acts
 
 The request holds the slot as `pending`. The artist accepts or declines in a private admin area. The artist's Google Calendar is the source of truth for when the artist is busy, and every request and gig is written to a dedicated "Gigs" calendar. After a gig, the client can leave a review, which is shown publicly once the artist approves it.
 
-The site also has a page for the piano act, a photo and video gallery, and an "ask anyway" enquiry form for dates that show no free slot. In admin the artist can add gigs agreed by phone and block dates off.
+The site also has a page for the piano act, a photo and video gallery, and an "ask anyway" enquiry form for dates that show no free slot. In admin the artist can add gigs agreed by phone and block dates off. Clients can cancel or move a confirmed gig themselves up to 3 days before it (section 24).
 
 There is one artist, one or more admin users (the addresses listed in `ADMIN_EMAIL`, for example the artist and a manager), and no client accounts. All admins have the same access.
 
@@ -49,6 +49,7 @@ There is one artist, one or more admin users (the addresses listed in `ADMIN_EMA
 - Gallery of photos and videos (section 21).
 - Search visibility: the piano page, metadata, sitemap, structured data (section 22).
 - Enquiries for dates that show no free slot (section 23).
+- Client cancel and reschedule from the status page, within a deadline (section 24).
 
 ### Out of scope (do not build)
 
@@ -67,7 +68,7 @@ There is one artist, one or more admin users (the addresses listed in `ADMIN_EMA
 | App | Next.js (App Router), TypeScript, strict mode |
 | Styling | Tailwind CSS |
 | Database | PostgreSQL on Supabase |
-| Admin auth | Supabase Auth, email magic link, single allowed email |
+| Admin auth | Supabase Auth, email magic link, one or more allowed emails (`ADMIN_EMAIL`) |
 | Calendar | Google Calendar API via `googleapis`, service account |
 | Dates | Luxon. Never do timezone arithmetic by hand |
 | i18n | `next-intl`, locales `mk` (default) and `en`, URL prefix `/mk` and `/en` |
@@ -81,7 +82,7 @@ There is one artist, one or more admin users (the addresses listed in `ADMIN_EMA
 
 ```
 app/
-  [locale]/                 public pages (home, [actId], book, booking/[code], gallery, reviews, review/[token], privacy)
+  [locale]/                 public pages (home, [actId], book, booking/[code], booking/[code]/manage, gallery, reviews, review/[token], privacy)
   sitemap.ts, robots.ts     search engine files
   admin/                    admin pages (login, requests, gigs, blocked dates, enquiries, gallery, reviews, settings)
   api/
@@ -187,6 +188,9 @@ All of these are stored in the database and editable in admin settings.
 | Gigs calendar | empty | Google calendar ID the app writes to |
 | Social links | empty | Map of platform name to URL; platforms with no URL are not shown |
 | Service area | empty | City or region used in page titles and descriptions (section 22) |
+| Client change deadline | 3 days | A client may cancel or reschedule online while the gig is at least this many calendar days away (section 24). Owner's decision |
+| Contact email | empty | Shown to clients and used as Reply-To on client emails. Should not be an `ADMIN_EMAIL` address |
+| Contact phone | empty | Shown to clients where they are asked to get in touch |
 
 ## 5. Booking statuses
 
@@ -197,7 +201,10 @@ All of these are stored in the database and editable in admin settings.
 | `pending` | `accepted` | Artist, in admin | Set `decided_at`; update calendar event to confirmed; email client |
 | `pending` | `declined` | Artist, in admin | Set `decided_at`; delete calendar event; email client |
 | `pending` | `expired` | Scheduled job, or lazily at booking time | Delete calendar event; email client |
-| `pending` or `accepted` | `cancelled` | Artist, in admin (also allowed after the gig date) | Delete calendar event; email client |
+| `pending` or `accepted` | `cancelled` | Artist, in admin (also allowed after the gig date) | Set `cancelled_by` (`artist`, or `client` when the artist ticks "At the client's request"); delete calendar event; email client |
+| `pending` | `cancelled` | Client withdraws the request (section 24) | Set `cancelled_by = 'client'`; delete calendar event; email client and artist |
+| `accepted` | `cancelled` | Client, up to the change deadline (section 24) | Set `cancelled_by = 'client'`; delete calendar event; email client and artist |
+| `accepted` | `accepted`, new time | Client reschedules, up to the change deadline (section 24) | New start and end in one transaction; update calendar event; email client and artist |
 
 `declined`, `expired` and `cancelled` are final. Only `pending` and `accepted` bookings block time.
 
@@ -347,6 +354,8 @@ Response 201:
 
 **`GET /api/bookings/[code]`** returns the public summary: status, acts, start, end, event type, venue name, the email address used, and the artist's message if any. 404 for unknown codes.
 
+Client cancel and reschedule (section 24): `POST /api/bookings/[code]/manage-link`, `GET /api/bookings/[code]/manage`, `GET /api/bookings/[code]/reschedule-availability`, `POST /api/bookings/[code]/cancel` and `POST /api/bookings/[code]/reschedule`.
+
 **`GET /api/reviews`** returns `{ "stats": { "count", "average" }, "reviews": [...] }` from the `review_stats` and `published_reviews` views.
 
 **`GET /api/review/[token]`** returns the gig summary and a display-name suggestion when the token is valid, unused and unexpired; otherwise 404.
@@ -388,7 +397,7 @@ Admin sign-in rules:
 | `GET /api/admin/bookings?status=…` | List bookings |
 | `POST /api/admin/bookings/[id]/accept` | Body `{ "message"?, "force"? }`. Reads calendars fresh. If anything overlaps the booking's `block_range` and `force` is not true, returns 409 `{ "error": "calendar_conflict", "conflicts": [{ "start", "end" }] }` |
 | `POST /api/admin/bookings/[id]/decline` | Body `{ "message"? }` |
-| `POST /api/admin/bookings/[id]/cancel` | Body `{ "message"? }`. Allowed after the gig date |
+| `POST /api/admin/bookings/[id]/cancel` | Body `{ "message"?, "clientRequested"? }`. Allowed after the gig date. `clientRequested` sets `cancelled_by = 'client'` and the client wording in the email |
 | `POST /api/admin/bookings/[id]/change-time` | Body `{ "start", "hours" }`. One transaction: check availability ignoring this booking, update `starts_at`, `ends_at`, `block_range`. Then update the calendar event and email the client. 409 if not free; booking unchanged |
 | `GET /api/admin/reviews`, `POST /api/admin/reviews/[id]/approve`, `/hide`, `/reply` | Review moderation |
 | `GET`, `PUT /api/admin/settings` | Settings, bookable hours, acts, social links |
@@ -413,7 +422,8 @@ All public pages exist under `/mk` and `/en`. Every visible string comes from th
 | --- | --- | --- |
 | Home | `/[locale]` | Top bar (artist name, links to the piano page, Gallery and Reviews, MK/EN switch, "Check availability" button). Hero: small label "NOW BOOKING <year>", headline "Live piano for your event.", one paragraph, primary button "Check availability", secondary button "Hear the piano", media area for a hero video. One card for the piano act (icon, name, description, links to the piano page and to the Book page). A few gallery items. Newest approved reviews. Footer with social links |
 | Book | `/[locale]/book` | Heading and one-line explanation, then three panels side by side and a summary bar (below) |
-| Booking status | `/[locale]/booking/[code]` | Heading by status ("Request sent" when pending), explanation, a ticket-style card: code, status pill, act, date, time and length, event type, venue. Shows the email used and a line asking the client to get in touch if it is wrong |
+| Booking status | `/[locale]/booking/[code]` | Heading by status ("Request sent" when pending), explanation, a ticket-style card: code, status pill, act, date, time and length, event type, venue. Shows the email used and a line asking the client to get in touch if it is wrong. While the client may still change the booking online, a "Cancel or change" button and the last day for it (section 24); after the deadline, the contact email and phone |
+| Manage booking | `/[locale]/booking/[code]/manage?token=...` | Opened only from the emailed link (section 24). Ticket card, the last day for changes, "Change date or time" (the Book page's date and time panels with the length fixed, then "from / to" and Confirm) and "Cancel the gig" ("Withdraw the request" while pending) with an optional reason and a confirm dialog. A friendly message and "Send a new link" for an invalid or used link. `noindex` |
 | Reviews | `/[locale]/reviews` | Heading, average rating with stars and count, review cards (stars, text, display name, event type, act, month of gig, artist reply if any), social links strip |
 | Leave a review | `/[locale]/review/[token]` | Gig summary, star rating input, text area (1,000 characters), display name, submit. Friendly message for invalid or used links |
 | Piano page | `/[locale]/piano` (`/mk/piano`, `/en/piano`) | Heading, description, gallery items marked with the piano act, reviews of piano gigs, button to the Book page (section 22). Any other act address is "not found" |
@@ -456,7 +466,7 @@ Details step (same page, after Continue): name, email, phone, event type, venue 
 
 ## 10. Emails
 
-Send in the booking's `locale`. Artist emails are in Macedonian and go to the first `ADMIN_EMAIL` address only. Each email is a small template with a plain-text version.
+Send in the booking's `locale`. Artist emails are in Macedonian and go to the first `ADMIN_EMAIL` address only. Client emails carry the contact email from settings as Reply-To when it is set. Each email is a small template with a plain-text version.
 
 | To | When | Contents |
 | --- | --- | --- |
@@ -467,12 +477,16 @@ Send in the booking's `locale`. Artist emails are in Macedonian and go to the fi
 | Client | Accepted | Summary, artist's message, calendar file (`.ics`) is optional and not required for version 1 |
 | Client | Declined | Artist's message if any |
 | Client | Expired | The request lapsed; link to book again |
-| Client | Cancelled | Artist's message if any |
+| Client | Cancelled | Artist's message if any. When the client cancelled (themselves, or the artist ticked "At the client's request"), says it was cancelled at their request |
 | Client | Time changed | Old and new time |
 | Client | Review request | Private review link |
 | Artist | New enquiry | Details and a link to admin enquiries |
 | Client | Enquiry received | States clearly that this is a question, not a booking, and that the artist will reply directly |
 | Client | Manual gig confirmation | Only when the artist ticks the box and the gig has an email |
+| Client | Change link | The one-time link to the manage page (section 24), valid 60 minutes; ignore it if you did not ask |
+| Client | Time changed by you | Old and new time, and the last day for further changes |
+| Artist | Client cancelled or withdrew | Booking summary, the client's reason if any, link to admin |
+| Artist | Client changed the time | Old and new time, link to admin |
 
 ## 11. Reviews
 
@@ -520,6 +534,13 @@ Each rule is required behaviour and each has a required test.
 | 16 | A blocked whole day and a gig crossing midnight | Whole days run from local midnight to the next local midnight in the artist's timezone; any overlap blocks | A 22:00 to 02:00 gig the evening before a blocked day is not offered |
 | 17 | An enquiry is mistaken for a booking | It holds no slot, creates no calendar event and has no status page; screen and email say so | After an enquiry, availability for that date is unchanged and no booking row exists |
 | 18 | A gallery upload fails halfway | Store the file first, then insert the row; if the insert fails, delete the file. Deleting an item removes the row, then the file | A failed insert leaves no file behind |
+| 19 | A client tries to change a gig too late | Compare local calendar dates in the artist's timezone; refuse with 409 `too_late` and show the contact details | For a gig on 2027-01-20, cancelling works at 23:59 on 2027-01-17 local time and is refused at 00:00 on 2027-01-18 |
+| 20 | The new time is taken while the client chooses | Fresh calendar read and the exclusion constraint inside the reschedule; 409 `slot_taken`, nothing changes | A busy event or booking added before Confirm makes the reschedule fail and the gig keeps its time |
+| 21 | A reschedule overlaps the gig's own current time | The booking ignores itself when checking the new time | Moving a gig one hour later the same evening works |
+| 22 | The status link reaches someone else | Actions need the one-time link sent to the booking's email; opening it changes nothing; it expires after 60 minutes and after a successful action | Cancel with no token, an expired token or a used token is refused and changes nothing |
+| 23 | The artist acts while the client's manage page is open | Status, start and deadline are re-checked inside the transaction; 409 `not_changeable` | After the artist cancels, the client's reschedule is refused |
+| 24 | The deadline falls near a clock change | Days are local calendar dates, not 24-hour blocks | The deadline for a gig on 2027-03-31 is the whole of 2027-03-28 local time |
+| 25 | A booking without an email | No online change; the status page shows the contact details | A manual gig without an email shows no "Cancel or change" button and the manage-link request sends nothing |
 
 ## 14. Security and privacy
 
@@ -573,15 +594,15 @@ Unit tests for `getFreeSlots`:
 - A closed weekday returns nothing.
 - Clock-change dates (edge case 6).
 
-Integration tests (against a real PostgreSQL database): edge cases 1, 2, 3, 5, 7, 8, 9, 12, and review rules (one per booking, immutable client fields, token validity).
+Integration tests (against a real PostgreSQL database): edge cases 1, 2, 3, 5, 7, 8, 9, 12, 20, 23, and review rules (one per booking, immutable client fields, token validity).
 
 Integration tests run against the test database described in section 3, never against `DATABASE_URL`. Also test the migration runner: it applies pending files in order, is a no-op when run twice, baselines a hand-applied schema, and stops on a changed checksum.
 
 Admin access tests: a login request for a non-admin email sends no email and returns the same response as one for an admin email; the email comparison ignores case and surrounding spaces; with two addresses in `ADMIN_EMAIL`, each can sign in and gets the link at its own address, the one-link-per-minute limit is counted per address, a session of either is accepted, and the whole list is not itself accepted as an address; notifications go to the first address only; every admin route returns 401 without a session and with a session for another email; the login rate limit triggers.
 
-Feature tests: the piano-only scope (the page address of the removed act returns 404 in both languages, the sitemap lists `/piano` as the only act page, and the availability, booking and enquiry APIs refuse the removed act's id with 400); edge cases 13 to 18; a blocked whole day converts correctly on clock-change dates; a manual gig without an email gets no review request and sends no client emails; the enquiry rate limit triggers; uploads of the wrong type or over the size limit are refused; the sitemap lists public pages in both locales and no private route; status, review and admin pages carry `noindex`; every public page has a unique title and description in each locale.
+Feature tests: the piano-only scope (the page address of the removed act returns 404 in both languages, the sitemap lists `/piano` as the only act page, and the availability, booking and enquiry APIs refuse the removed act's id with 400); edge cases 13 to 18; a blocked whole day converts correctly on clock-change dates; a manual gig without an email gets no review request and sends no client emails; the enquiry rate limit triggers; uploads of the wrong type or over the size limit are refused; the sitemap lists public pages in both locales and no private route; status, review and admin pages carry `noindex`; every public page has a unique title and description in each locale; client cancel and reschedule (edge cases 19 to 25, a reschedule frees the old time and blocks the new one, a withdrawn or cancelled booking frees its time, `booking_changes` rows for client and artist changes, the client and artist emails, Reply-To on client emails, and the manage-link rate limit).
 
-End-to-end (Playwright): a client completes a booking at phone width and at desktop width; the artist accepts it; the status page shows "accepted".
+End-to-end (Playwright): a client completes a booking at phone width and at desktop width; the artist accepts it; the status page shows "accepted". The client then asks for the change link, opens it from the email, moves the gig to another free time, and cancels it; the status page and the Gigs calendar follow each step.
 
 ## 17. Milestones
 
@@ -599,7 +620,8 @@ End-to-end (Playwright): a client completes a booking at phone width and at desk
 | 10 | Enquiries | An enquiry for a full date reaches admin, emails both sides, holds no slot, and can be turned into a manual gig |
 | 11 | Gallery | Upload, video link, publish, filters and lightbox work; wrong-type and oversized uploads are refused |
 | 12 | Act pages and search visibility | Unique titles and descriptions in both languages; sitemap and robots are served; private pages are `noindex`; structured data validates |
-| 13 | Hardening and deployment | Every edge-case test passes; the end-to-end test passes against the deployed site; `README.md` covers setup, Google steps and deployment |
+| 13 | Client cancel and reschedule (section 24) | Edge cases 19 to 25 pass; a client moves and then cancels an accepted gig through the emailed link, and the Gigs calendar follows each step |
+| 14 | Hardening and deployment | Every edge-case test passes; the end-to-end test passes against the deployed site; `README.md` covers setup, Google steps and deployment |
 
 ## 18. Open decisions
 
@@ -618,6 +640,8 @@ Use the defaults in this document and list these in `README.md` as awaiting the 
 - Service area named in page titles (city or region).
 - Event types used as gallery filters.
 - Allowed video hosts (default: YouTube and Vimeo) and the upload size limit (default: 8 MB).
+- Whether a client may withdraw a pending request at any time (default: yes), and how long the emailed change link works (default: 60 minutes). The 3-day change deadline is the owner's decision.
+- The contact email and phone shown to clients.
 
 ## 19. Manual gigs
 
@@ -683,7 +707,7 @@ Purpose: people searching for a pianist in the artist's area can find the site, 
 - Piano page: `/[locale]/piano`, while the piano act is active, with a heading, description, gallery items for the act, reviews of gigs that included it, and a button to `/[locale]/book`. It is the only act page; any other act address is a real 404 and is not in the sitemap.
 - Metadata: every public page has a unique title (about 60 characters) and description (about 155 characters) per locale, kept in the message files and using the artist's name and the service area from settings. Example title pattern: `Live piano for weddings and events in [SERVICE AREA] | [YOUR NAME]`.
 - Language signals: correct `lang` on `<html>`, a canonical URL, and `hreflang` alternates for `mk`, `en` and `x-default`.
-- `sitemap.xml` lists the public pages in both locales. `robots.txt` allows them and disallows `/admin`, `/api`, booking status pages and review-link pages. Those private pages also carry `noindex`.
+- `sitemap.xml` lists the public pages in both locales. `robots.txt` allows them and disallows `/admin`, `/api`, booking status pages (with their manage pages) and review-link pages. Those private pages also carry `noindex`.
 - Sharing: Open Graph and Twitter card tags on every public page, with a default 1200 by 630 share image the artist can replace. The piano page may have its own.
 - Structured data: JSON-LD on the home page describing the artist as a `Person` or `MusicGroup`, with name, URL, area served and `sameAs` set to the social links. Do not add rating or review markup.
 - Page quality: one `h1` per page, descriptive link text, alt text on images, explicit image sizes, lazy-loaded media.
@@ -700,6 +724,47 @@ Purpose: a client whose date shows no free slot can still ask, instead of leavin
 - Emails: the artist gets the details; the client gets an acknowledgement.
 - Admin, Enquiries: newest first, with the number of new ones in the sidebar. Actions: Mark answered, Close, and Create gig. Create gig opens the Add gig form (section 19) prefilled from the enquiry; saving it sets `enquiries.booking_id` and marks the enquiry answered.
 - The artist replies by their own email or phone. The app does not send replies.
+
+## 24. Client cancel and reschedule
+
+Purpose: a client can cancel or move their own gig without phoning, within rules the owner set on 2026-12-02. A change that passes the rules takes effect immediately; the artist is told by email and does not approve it.
+
+Rules:
+
+1. **Deadline.** A client may cancel or reschedule an accepted gig online only while the gig's start date is at least `client_change_days` (default 3) calendar days after today, both dates in the artist's timezone. For a gig on 20 January the last day is 17 January, until 23:59 local time. A gig that crosses midnight counts by its start date. Pages and emails show the last day as a date.
+2. **Reschedule.** The new start must meet the same deadline: its local date is at least `client_change_days` days after today. The artist must be free at the new time: it must be one of the starts that `getFreeSlots` returns for the booking's length and acts, with the booking itself ignored, using a fresh calendar read (no cache) and all the usual rules (bookable hours, buffers, minimum notice, horizon, blocked periods, other bookings). Only the date and start time change; length, acts and the other details stay. A client who wants a different length contacts the artist.
+3. **Cancel.** No availability check. The status becomes `cancelled` with `cancelled_by = 'client'`.
+4. **Pending requests** `[DEFAULT]`. The client may withdraw a pending request at any time before the artist decides; no deadline applies, because nothing was confirmed. A pending request cannot be rescheduled online: withdraw it and book again.
+5. **Who can act.** Bookings with an email, from the website or manual. A booking without an email has no online option. Declined, expired, cancelled and past bookings have none.
+6. **Proof that it is the client.** The status link is often forwarded (to a venue or a planner), so it alone allows nothing. "Cancel or change" on the status page emails a one-time link to the booking's address. The link opens the manage page; opening it never performs an action, because mail scanners open links. Each action needs the token and an explicit confirm click. The token is 32 random bytes, stored as a SHA-256 hash, valid for 60 minutes `[DEFAULT]`, replaced when a new link is sent and void after a successful action. At most one link per booking per 5 minutes and 10 per IP per hour `[DEFAULT]`; when limited, the response is the same.
+7. **Atomic.** Cancel and reschedule run in one database transaction that locks the booking row and re-checks the status and the deadline inside it. A reschedule relies on the exclusion constraint for clashes (edge case 12). The calendar event is updated (reschedule) or deleted (cancel) after the commit; on failure set `calendar_sync_failed`, as for Change time.
+8. **History.** Every client cancel, withdrawal and reschedule, and every artist Cancel and Change time, adds a row to `booking_changes`. Admin shows it on the booking.
+
+Data (a new numbered migration):
+
+- `settings`: `client_change_days integer not null default 3 check (client_change_days >= 0)`, `contact_email text`, `contact_phone text`.
+- `bookings`: `cancelled_by text check (cancelled_by in ('artist', 'client'))`, `cancel_reason text check (char_length(cancel_reason) <= 500)`, `manage_token_hash text unique`, `manage_token_expires_at timestamptz`. Existing cancelled bookings get `cancelled_by = 'artist'`.
+- `booking_changes`: `id`, `booking_id` (references `bookings`, on delete cascade), `actor` (`artist` or `client`), `kind` (`cancel`, `withdraw` or `reschedule`), `old_starts_at`, `new_starts_at` (null unless `reschedule`), `reason`, `created_at`. Row level security on, no policies.
+
+API (public, Zod-validated; nothing changes on any error):
+
+| Route | Behaviour |
+| --- | --- |
+| `POST /api/bookings/[code]/manage-link` | Body `{}`. Always 200 `{ "ok": true }`, also for unknown codes, bookings with no online option and when rate limited. Sends the change link only when rule 5 allows an action |
+| `GET /api/bookings/[code]/manage?token=` | The public summary plus `canCancel`, `canWithdraw`, `canReschedule` and `lastChangeDate`. 401 `invalid_link` for an unknown, expired or used token |
+| `GET /api/bookings/[code]/reschedule-availability?token=&month=` (or `&date=`) | The same shapes as `GET /api/availability`: dates with a free start, or free start times only, with the booking ignored and dates before the deadline removed. Never busy intervals |
+| `POST /api/bookings/[code]/cancel` | Body `{ "token", "reason"? }`. Cancels an accepted gig or withdraws a pending request. 200 with the new summary |
+| `POST /api/bookings/[code]/reschedule` | Body `{ "token", "start" }`. 200 with the new summary |
+
+Errors: 401 `invalid_link`; 409 `too_late`; 409 `slot_taken` (the page reloads the free times); 409 `not_changeable` (status changed, gig past, no email). Cancel and reschedule are limited to 10 per IP per hour `[DEFAULT]`.
+
+Admin:
+
+- Requests and Gigs label bookings "Cancelled by the client", "Withdrawn by the client" or "Moved by the client on <date>" with the old time, and show the booking's `booking_changes`.
+- The Cancel dialog has a checkbox "At the client's request" for clients who phone.
+- Settings: the change deadline in days, the contact email and the contact phone. Warn when the contact email is one of the `ADMIN_EMAIL` addresses, because clients will see it.
+
+Contact details: the status page, the manage page and every "get in touch" text show the contact email and phone from settings, and hide each one that is empty.
 
 ## Appendix A: database migration
 
