@@ -26,7 +26,7 @@ Things deliberately left for launch. Anything deferred to launch in a later mile
 - [ ] Replace every `[BRACKETED]` placeholder with the artist's real content
 - [ ] Answer the privacy page questions listed in milestone 7 (README, "Privacy page: points to confirm")
 - [ ] Set a time limit for keeping confirmed gigs
-- [ ] Switch `ADMIN_EMAIL` to the artist's address
+- [ ] Switch `ADMIN_EMAIL` to the artist's address (listed first, so it receives the notifications; add other admins after a comma)
 - [ ] Verify the sending domain in Resend and update `EMAIL_FROM`
 - [ ] Store the booking rate limit in the database instead of memory
 - [ ] Set up a separate `TEST_DATABASE_URL` so the skipped race test runs

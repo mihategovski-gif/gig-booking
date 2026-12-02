@@ -1,6 +1,6 @@
 # Gig Booking App: Implementation Plan
 
-Version: 2026-12-02 (piano-only scope change). Act offered: piano only. Audience: a coding agent implementing the app from scratch.
+Version: 2026-12-02 (piano-only scope change; up to several admin addresses). Act offered: piano only. Audience: a coding agent implementing the app from scratch.
 
 ## 0. How to use this document
 
@@ -29,7 +29,7 @@ The request holds the slot as `pending`. The artist accepts or declines in a pri
 
 The site also has a page for the piano act, a photo and video gallery, and an "ask anyway" enquiry form for dates that show no free slot. In admin the artist can add gigs agreed by phone and block dates off.
 
-There is one artist, one admin user, and no client accounts.
+There is one artist, one or more admin users (the addresses listed in `ADMIN_EMAIL`, for example the artist and a manager), and no client accounts. All admins have the same access.
 
 ## 2. Scope
 
@@ -127,7 +127,7 @@ Commit a `.env.example` listing each of these with a comment.
 | `GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY` | Service account key |
 | `RESEND_API_KEY` | Email sending |
 | `EMAIL_FROM` | Sender address on the artist's domain |
-| `ADMIN_EMAIL` | The only email allowed into admin; also receives notifications |
+| `ADMIN_EMAIL` | The emails allowed into admin: one address, or several separated by commas. The first one also receives the artist's notifications |
 | `APP_URL` | Public base URL, used in emails |
 | `CRON_SECRET` | Shared secret for the cron route |
 
@@ -148,7 +148,7 @@ The owner does not run SQL by hand. Build these scripts in milestone 1, in `scri
 
 Runs `db:migrate`, then, using the Supabase secret key:
 
-1. Ensures a confirmed Supabase Auth user exists for `ADMIN_EMAIL`. Creates it if missing. Never deletes users; if other users exist, prints a warning listing how many.
+1. Ensures a confirmed Supabase Auth user exists for each address in `ADMIN_EMAIL`. Creates any that are missing. Never prints the addresses (it refers to them by position, such as "admin user 2 of 2"). Never deletes users; if other users exist, prints a warning listing how many.
 2. Ensures a public Storage bucket named `gallery` exists.
 3. Verifies the seed data: one `settings` row, seven `bookable_hours` rows, and the act `piano`.
 4. Prints a summary of what it created and what already existed, and reminds the owner of the one manual step: turning off "Allow new users to sign up" in the Supabase Authentication settings.
@@ -368,17 +368,19 @@ Response 201:
 
 ### 8.2 Admin
 
-Every `/api/admin/*` route and every `/admin/*` page checks for a Supabase session whose email equals `ADMIN_EMAIL`, on the server. Anything else gets 401 or a redirect to the login page.
+Every `/api/admin/*` route and every `/admin/*` page checks for a Supabase session whose email equals one of the `ADMIN_EMAIL` addresses, on the server. Anything else gets 401 or a redirect to the login page.
+
+`ADMIN_EMAIL` holds one address or several separated by commas. Split it on commas, trim and lowercase each address, drop empty entries and duplicates, and keep the order. An empty value lets nobody in. All admins have the same access. Notifications for the artist (new requests, enquiries, reviews, calendar access lost) go only to the **first** address.
 
 Admin sign-in rules:
 
-1. `ADMIN_EMAIL` is read only from the server environment. It never appears in client code, page output, API responses or the database.
+1. `ADMIN_EMAIL` is read only from the server environment. None of its addresses ever appears in client code, page output, API responses or the database.
 2. Compare emails after trimming whitespace and lowercasing both sides.
-3. The login form posts to `POST /api/admin/login` with `{ "email" }`. The server requests a magic link from Supabase only when the email matches `ADMIN_EMAIL`. For any other email it sends nothing.
+3. The login form posts to `POST /api/admin/login` with `{ "email" }`. The server requests a magic link from Supabase only when the email matches one of the `ADMIN_EMAIL` addresses, and sends it to that address. For any other email it sends nothing.
 4. The response is identical in both cases: 200 with the same body, and the page shows the same neutral message ("If this address has access, a sign-in link is on its way"). Do not reveal whether the email matched.
-5. Rate limit the login route: 5 requests per IP per 15 minutes `[DEFAULT]`, and at most one link per minute to the admin address. Return the same neutral response when limited.
-6. `npm run db:setup` creates the single admin user. Request magic links with user creation switched off (`shouldCreateUser: false`), so the login flow can never create a user. The owner also disables public sign-ups in the Supabase Auth settings; document that step in `README.md`. No other user should ever exist.
-7. The per-request session check stays in place regardless: a valid session for any other email is refused.
+5. Rate limit the login route: 5 requests per IP per 15 minutes `[DEFAULT]`, and at most one link per minute to each admin address (counted per address, so one admin never holds back another's link). Return the same neutral response when limited.
+6. `npm run db:setup` creates the admin users, one per `ADMIN_EMAIL` address; after adding an address, run it again. Request magic links with user creation switched off (`shouldCreateUser: false`), so the login flow can never create a user. The owner also disables public sign-ups in the Supabase Auth settings; document that step in `README.md`. No other users should ever exist.
+7. The per-request session check stays in place regardless: a valid session for an email not in `ADMIN_EMAIL` is refused. Removing an address from `ADMIN_EMAIL` ends that admin's access on their next request.
 8. Sign out is available in the admin sidebar. Sessions expire after 7 days `[DEFAULT]`.
 
 | Route | Purpose |
@@ -443,7 +445,7 @@ Details step (same page, after Continue): name, email, phone, event type, venue 
 
 | Screen | Route | Contents |
 | --- | --- | --- |
-| Login | `/admin/login` | Email field and a submit button. Always shows the same neutral message after submitting (section 8.2). A link is sent only to `ADMIN_EMAIL` |
+| Login | `/admin/login` | Email field and a submit button. Always shows the same neutral message after submitting (section 8.2). A link is sent only to an `ADMIN_EMAIL` address, the one typed |
 | Requests | `/admin` | Sidebar (Requests with count, Gigs, Blocked dates, Enquiries with count of new, Gallery, Reviews, Settings, calendar connection status). Pending requests first. Each card: event type and acts, status pill with time until expiry, date and time, client name, phone, venue, guests, notes, and Decline, Accept buttons with an optional message. Calendar conflict warning dialog on Accept |
 | Gigs | `/admin/gigs` | Upcoming and past accepted gigs in a table: date, time, acts, event, calendar sync state. Actions: Add gig (section 19), Change time, Cancel. Manual gigs are labelled as such. Sync warnings |
 | Reviews | `/admin/reviews` | Pending reviews with Approve and Hide. Published reviews with an optional public reply |
@@ -454,7 +456,7 @@ Details step (same page, after Continue): name, email, phone, event type, venue 
 
 ## 10. Emails
 
-Send in the booking's `locale`. Artist emails are in Macedonian. Each email is a small template with a plain-text version.
+Send in the booking's `locale`. Artist emails are in Macedonian and go to the first `ADMIN_EMAIL` address only. Each email is a small template with a plain-text version.
 
 | To | When | Contents |
 | --- | --- | --- |
@@ -524,7 +526,7 @@ Each rule is required behaviour and each has a required test.
 - The Supabase secret key and the Google key are used on the server only and never reach the browser. Use Supabase's publishable and secret keys, not the legacy `anon` and `service_role` keys, which Supabase is retiring.
 - Row level security is enabled on every table with no policies. All data access goes through server code.
 - `DATABASE_URL` grants full access to the database. Use it only in the database scripts and at build time. Never read it in request-handling code, never expose it to the browser, and never print it.
-- Admin routes verify the session email against `ADMIN_EMAIL` on the server for every request. Sign-in follows the rules in section 8.2: no link for other addresses, an identical response either way, a rate limit, and public sign-ups disabled.
+- Admin routes verify the session email against the `ADMIN_EMAIL` addresses on the server for every request. Sign-in follows the rules in section 8.2: no link for other addresses, an identical response either way, a rate limit, and public sign-ups disabled.
 - Rate limit `POST /api/bookings` and `POST /api/review/[token]` per IP. Add the honeypot field to both forms.
 - Booking codes and review tokens come from a cryptographic random source. Store only the hash of review tokens.
 - Escape all user-supplied text on output. Never render it as HTML.
@@ -575,7 +577,7 @@ Integration tests (against a real PostgreSQL database): edge cases 1, 2, 3, 5, 7
 
 Integration tests run against the test database described in section 3, never against `DATABASE_URL`. Also test the migration runner: it applies pending files in order, is a no-op when run twice, baselines a hand-applied schema, and stops on a changed checksum.
 
-Admin access tests: a login request for a non-admin email sends no email and returns the same response as one for the admin email; the email comparison ignores case and surrounding spaces; every admin route returns 401 without a session and with a session for another email; the login rate limit triggers.
+Admin access tests: a login request for a non-admin email sends no email and returns the same response as one for an admin email; the email comparison ignores case and surrounding spaces; with two addresses in `ADMIN_EMAIL`, each can sign in and gets the link at its own address, the one-link-per-minute limit is counted per address, a session of either is accepted, and the whole list is not itself accepted as an address; notifications go to the first address only; every admin route returns 401 without a session and with a session for another email; the login rate limit triggers.
 
 Feature tests: the piano-only scope (the page address of the removed act returns 404 in both languages, the sitemap lists `/piano` as the only act page, and the availability, booking and enquiry APIs refuse the removed act's id with 400); edge cases 13 to 18; a blocked whole day converts correctly on clock-change dates; a manual gig without an email gets no review request and sends no client emails; the enquiry rate limit triggers; uploads of the wrong type or over the size limit are refused; the sitemap lists public pages in both locales and no private route; status, review and admin pages carry `noindex`; every public page has a unique title and description in each locale.
 
@@ -585,7 +587,7 @@ End-to-end (Playwright): a client completes a booking at phone width and at desk
 
 | # | Milestone | Done when |
 | --- | --- | --- |
-| 1 | Scaffold: project, Tailwind, both locales, database scripts, schema applied, seed data | The app runs locally and `/mk` and `/en` render. `npm run db:setup` succeeds against the owner's Supabase project, reports nine tables, the admin user and the `gallery` bucket, and changes nothing when run a second time |
+| 1 | Scaffold: project, Tailwind, both locales, database scripts, schema applied, seed data | The app runs locally and `/mk` and `/en` render. `npm run db:setup` succeeds against the owner's Supabase project, reports nine tables, the admin users and the `gallery` bucket, and changes nothing when run a second time |
 | 2 | Availability function and unit tests | All unit tests in section 16 pass |
 | 3 | Calendar read and availability endpoints | An event created in the artist's Google Calendar removes the matching slots within 60 seconds |
 | 4 | Booking wizard UI on real endpoints | A request can be completed at phone and desktop widths; the month view marks only dates with a free slot |

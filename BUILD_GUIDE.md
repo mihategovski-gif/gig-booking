@@ -238,7 +238,7 @@ Do these on the live site.
 | "Availability can't be loaded" on every date | Calendar not shared with the service account, wrong calendar ID, or Calendar API not enabled | Redo step 3, items 2, 5, 6 and 7 |
 | An error mentioning the private key or "DECODER" | Line breaks in the Google key were lost | Paste it again exactly as in the JSON file, with every `\n`, in double quotes |
 | Google will not let you create a service account key | Organisation policy on a work or school account | Use a personal Google account for the Cloud project |
-| Sign-in link never arrives | Email does not match `ADMIN_EMAIL`, or Supabase's sender is limited | Check spelling and spam; connect Resend as custom SMTP |
+| Sign-in link never arrives | Email does not match any address in `ADMIN_EMAIL`, or Supabase's sender is limited | Check spelling and spam; connect Resend as custom SMTP |
 | Sign-in link opens `localhost` | Supabase Site URL still local | Step 6, item 5 |
 | You get emails but clients do not | Resend domain not verified | Step 6, domain item 4 |
 | Works locally, fails on Netlify | An environment variable is missing or mistyped | Compare Netlify's list with `.env.local`, name by name |
