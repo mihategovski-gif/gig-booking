@@ -11,6 +11,7 @@ import {
   sessionCookies,
   type CookieToSet,
 } from "./lib/admin-auth";
+import { unknownActPath } from "./lib/seo";
 
 const intl = createMiddleware(routing);
 
@@ -55,6 +56,9 @@ async function adminProxy(request: NextRequest): Promise<NextResponse> {
 
 export default async function proxy(request: NextRequest) {
   if (isAdminPath(request.nextUrl.pathname)) return adminProxy(request);
+  // An act with no page (plan section 22): a real 404 on the first request too.
+  const notFoundPath = unknownActPath(request.nextUrl.pathname);
+  if (notFoundPath) return NextResponse.rewrite(new URL(notFoundPath, request.url));
   return intl(request);
 }
 

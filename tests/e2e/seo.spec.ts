@@ -197,7 +197,10 @@ test("the piano page: heading, booking button, linked from the home page and the
   await expect(page.getByTestId("hours")).toBeVisible();
 
   // The removed act has no page in either language, and is not linked from the home page.
-  for (const path of ["/mk/dj", "/en/dj", "/en/saxophone", "/mk/booking", "/en/review", "/mk/admin"]) {
+  // A never-visited address too: on a deployed site the first request for an unknown
+  // act address used to get the page's streamed shell with status 200 (cached as 404 after).
+  const fresh = `/en/no-such-act-${Date.now()}`;
+  for (const path of [fresh, "/mk/dj", "/en/dj", "/en/saxophone", "/mk/booking", "/en/review", "/mk/admin"]) {
     expect((await request.get(path)).status(), path).toBe(404);
   }
   for (const locale of LOCALES) {

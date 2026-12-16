@@ -23,6 +23,23 @@ export const isActPageId = (id: string): id is (typeof ACT_PAGE_IDS)[number] => 
 export const PUBLIC_PATHS = ["/", "/book", "/gallery", "/reviews", "/privacy"] as const;
 
 /**
+ * `/mk/<x>` or `/en/<x>` that only the act page's `[actId]` route could match,
+ * where `<x>` is neither a page nor an act with a page: the address the proxy
+ * rewrites it to, which no route matches, so Next.js answers a real 404 before
+ * anything renders. Otherwise, with Partial Prefetching, the first request for
+ * such an address gets the act page's streamed shell with status 200 (the 404
+ * is only cached for later requests). Null for every other address.
+ */
+export function unknownActPath(pathname: string): string | null {
+  const m = pathname.match(/^\/([^/]+)\/([^/]+)\/?$/);
+  if (!m) return null;
+  const [, locale, segment] = m;
+  if (!(SEO_LOCALES as readonly string[]).includes(locale)) return null;
+  if ((PUBLIC_PATHS as readonly string[]).includes(`/${segment}`) || isActPageId(segment)) return null;
+  return `/${locale}/not-found/404`;
+}
+
+/**
  * Private pages and routes: never in the sitemap, disallowed in robots.txt,
  * and `noindex` (meta tag on pages, X-Robots-Tag header on everything).
  */

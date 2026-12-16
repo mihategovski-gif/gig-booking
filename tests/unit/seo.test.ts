@@ -22,7 +22,10 @@ import {
   siteBaseUrl,
   sitemapEntries,
   type SeoLocale,
+  unknownActPath,
 } from "@/lib/seo";
+import { existsSync, readdirSync } from "node:fs";
+import { join } from "node:path";
 
 const LIVE = "https://www.example.mk";
 
@@ -237,3 +240,42 @@ describe("titles and descriptions in the message files", () => {
     }
   });
 });
+
+describe("unknown act addresses (answered 404 by the proxy, before anything renders)", () => {
+  it("sends an address only the act page could match, for an act with no page, to a route-level 404", () => {
+    for (const path of ["/en/dj", "/mk/dj", "/en/saxophone", "/en/dj/", "/mk/booking", "/en/review", "/en/no-such-act-123"]) {
+      const target = unknownActPath(path);
+      expect(target, path).not.toBeNull();
+      // Two segments below the locale that no route matches, so Next.js answers 404 itself.
+      expect(target!, path).toMatch(/^\/(mk|en)\/[^/]+\/[^/]+$/);
+      expect(target!.startsWith(path.slice(0, 4)), path).toBe(true);
+    }
+  });
+
+  it("leaves real pages, the act pages, deeper addresses and unknown locales alone", () => {
+    const untouched = [
+      "/",
+      "/en",
+      "/mk/",
+      ...SEO_LOCALES_FOR_TEST.flatMap((l) => [...PUBLIC_PATHS.filter((p) => p !== "/"), ...ACT_PAGE_IDS.map((id) => `/${id}`)].map((p) => `/${l}${p}`)),
+      "/en/booking/K7M2Q9XWTA",
+      "/mk/booking/K7M2Q9XWTA/manage",
+      "/en/review/abc",
+      "/fr/dj",
+      "/admin",
+      "/admin/gigs",
+    ];
+    for (const path of untouched) expect(unknownActPath(path), path).toBeNull();
+  });
+
+  it("knows every page folder under app/[locale] (a new page must be added to PUBLIC_PATHS or the act ids)", () => {
+    const dir = join(process.cwd(), "app", "[locale]");
+    const pages = readdirSync(dir, { withFileTypes: true })
+      .filter((d) => d.isDirectory() && !d.name.startsWith("[") && existsSync(join(dir, d.name, "page.tsx")))
+      .map((d) => d.name);
+    expect(pages.length).toBeGreaterThan(0);
+    for (const name of pages) expect(unknownActPath(`/en/${name}`), name).toBeNull();
+  });
+});
+
+const SEO_LOCALES_FOR_TEST: readonly SeoLocale[] = ["mk", "en"];
