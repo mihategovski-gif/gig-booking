@@ -58,13 +58,16 @@ export function handleAdminLogin(
   const verifier = input.existingVerifier && VERIFIER.test(input.existingVerifier) ? input.existingVerifier : randomBytes(32).toString("base64url");
   const neutral: LoginResult = { status: 200, body: NEUTRAL_LOGIN_BODY, cookies: [pkceCookie(verifier, deps.secure)] };
 
-  if (!deps.ipLimiter.hit(input.ip)) return neutral;
-  if (!isAdminEmail(parsed.data.email, deps.adminEmail)) return neutral;
-  // The address as typed, normalized: it is one of the ADMIN_EMAIL addresses.
-  const adminEmail = normalizeEmail(parsed.data.email);
-  if (!deps.linkLimiter.hit(adminEmail)) return neutral;
-
+  // Everything else happens after the response, for every address alike: the
+  // limits are counted in the database, and a lookup made only for admin
+  // addresses must not change how long the answer takes.
+  const email = parsed.data.email;
   deps.defer(async () => {
+    if (!(await deps.ipLimiter.hit(input.ip))) return;
+    if (!isAdminEmail(email, deps.adminEmail)) return;
+    // The address as typed, normalized: it is one of the ADMIN_EMAIL addresses.
+    const adminEmail = normalizeEmail(email);
+    if (!(await deps.linkLimiter.hit(adminEmail))) return;
     try {
       await deps.auth.sendMagicLink(adminEmail, codeChallenge(verifier), deps.redirectTo);
       log("admin login: sign-in link requested from Supabase");

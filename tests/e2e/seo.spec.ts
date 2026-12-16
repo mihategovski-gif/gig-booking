@@ -83,10 +83,12 @@ test("every public page in both languages has its own title and description, can
   console.log(`${seen.length} pages: ${seen.length} different titles and ${seen.length} different descriptions; canonical, hreflang and share tags from ${BASE}`);
 });
 
-test("private pages are noindex: booking status, review links, admin and the API", async ({ page, request }) => {
+test("private pages are noindex: booking status, manage links, review links, admin and the API", async ({ page, request }) => {
+  const manage = `/en/booking/K7M2Q9XWTA/manage?token=${"A".repeat(43)}`;
   const pages = [
     "/mk/booking/K7M2Q9XWTA",
     "/en/booking/K7M2Q9XWTA",
+    manage,
     "/mk/review/not-a-real-review-link-0000000000000000000",
     "/en/review/not-a-real-review-link-0000000000000000000",
     "/admin/login",
@@ -100,7 +102,18 @@ test("private pages are noindex: booking status, review links, admin and the API
     await expect(page.locator('link[rel="canonical"]'), path).toHaveCount(0);
     await expect(page.locator('meta[property="og:url"]'), path).toHaveCount(0);
   }
-  const api = ["/api/reviews", "/api/bookings/K7M2Q9XWTA", "/api/availability?month=2027-06&hours=4&acts=piano", "/api/admin/bookings"];
+  // The manage page's address holds the change token: no Referer leaves it.
+  await page.goto(manage);
+  await expect(page.locator('meta[name="referrer"]')).toHaveAttribute("content", "no-referrer");
+  await expect(page.getByTestId("manage-invalid")).toBeVisible();
+
+  const api = [
+    "/api/reviews",
+    "/api/bookings/K7M2Q9XWTA",
+    `/api/bookings/K7M2Q9XWTA/manage?token=${"A".repeat(43)}`,
+    "/api/availability?month=2027-06&hours=4&acts=piano",
+    "/api/admin/bookings",
+  ];
   for (const path of api) {
     const response = await request.get(path);
     expect(response.headers()["x-robots-tag"], path).toBe("noindex, nofollow");

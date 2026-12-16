@@ -20,6 +20,8 @@ export interface AvailabilityConfig {
 }
 
 export interface StoredBooking {
+  /** Lets a client's reschedule ignore the booking being moved (section 24). */
+  id?: string;
   status: BookingStatus;
   expiresAt: DateTime;
   blockRange: Interval;
@@ -70,6 +72,14 @@ export interface AvailabilityServiceOptions {
 export interface ReadOptions {
   /** Skip the 60-second calendar cache (final checks: booking creation, Accept, Change time). */
   fresh?: boolean;
+  /**
+   * Free times for moving this booking (client reschedule, section 24): the
+   * booking itself is not busy, and its length and acts are taken as stored,
+   * so the checks against the current settings (active acts, allowed lengths)
+   * are skipped. Everything else (hours, buffers, notice, horizon, calendars,
+   * blocked periods, other bookings) applies as usual.
+   */
+  forBooking?: { id: string };
 }
 
 export function createAvailabilityService(options: AvailabilityServiceOptions) {
@@ -147,7 +157,7 @@ export function createAvailabilityService(options: AvailabilityServiceOptions) {
    * from the day before the month (minus the largest setup) to two days after
    * it (plus the largest teardown), because a window may run past midnight.
    */
-  async function busyForMonth(config: AvailabilityConfig, month: string, fresh: boolean): Promise<Interval[]> {
+  async function busyForMonth(config: AvailabilityConfig, month: string, fresh: boolean, excludeId?: string): Promise<Interval[]> {
     const zone = config.settings.timezone;
     const monthStart = DateTime.fromISO(`${month}-01`, { zone }).startOf("day");
     const maxSetup = Math.max(0, ...config.acts.map((a) => a.setupMin));
@@ -162,7 +172,8 @@ export function createAvailabilityService(options: AvailabilityServiceOptions) {
       data.loadBookings(range),
       data.loadBlockedPeriods(range),
     ]);
-    return mergeIntervals([...cal, ...bookingBusyIntervals(bookings, now()), ...blocks]);
+    const others = excludeId ? bookings.filter((b) => b.id !== excludeId) : bookings;
+    return mergeIntervals([...cal, ...bookingBusyIntervals(others, now()), ...blocks]);
   }
 
   /** Whether `date` can hold any slot at all (today up to the horizon). Avoids pointless calendar reads. */
@@ -190,7 +201,7 @@ export function createAvailabilityService(options: AvailabilityServiceOptions) {
     /** Which dates of `month` (YYYY-MM) have at least one free slot. */
     async monthAvailability(input: { month: string; hours: number; acts: ActId[] }, opts: ReadOptions = {}) {
       const config = await data.loadConfig();
-      checkRequest(config, input.hours, input.acts);
+      if (!opts.forBooking) checkRequest(config, input.hours, input.acts);
       const at = now();
       const zone = config.settings.timezone;
 
@@ -202,7 +213,7 @@ export function createAvailabilityService(options: AvailabilityServiceOptions) {
       const candidates = days.filter((d) => dateInBookableRange(config, d, at));
       if (candidates.length === 0) return { month: input.month, dates };
 
-      const busy = await busyForMonth(config, input.month, opts.fresh ?? false);
+      const busy = await busyForMonth(config, input.month, opts.fresh ?? false, opts.forBooking?.id);
       for (const d of candidates) {
         dates[d] = slotsFor(config, d, input.hours, input.acts, busy, at).length > 0;
       }
@@ -212,11 +223,11 @@ export function createAvailabilityService(options: AvailabilityServiceOptions) {
     /** Free start times on `date` (YYYY-MM-DD, artist's timezone). */
     async dateSlots(input: { date: string; hours: number; acts: ActId[] }, opts: ReadOptions = {}) {
       const config = await data.loadConfig();
-      checkRequest(config, input.hours, input.acts);
+      if (!opts.forBooking) checkRequest(config, input.hours, input.acts);
       const at = now();
       if (!dateInBookableRange(config, input.date, at)) return { date: input.date, slots: [] as SlotResult[] };
 
-      const busy = await busyForMonth(config, input.date.slice(0, 7), opts.fresh ?? false);
+      const busy = await busyForMonth(config, input.date.slice(0, 7), opts.fresh ?? false, opts.forBooking?.id);
       const zone = config.settings.timezone;
       const slots: SlotResult[] = slotsFor(config, input.date, input.hours, input.acts, busy, at).map((s) => ({
         start: s.start.toUTC().toISO({ suppressMilliseconds: true })!,

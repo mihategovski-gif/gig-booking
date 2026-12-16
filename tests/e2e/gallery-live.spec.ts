@@ -32,13 +32,14 @@ import {
   pngWithText,
   textFile,
 } from "../helpers/gallery-images";
-import { ADMIN_EMAIL, expectNoAxeViolations, signInAsAdmin } from "./helpers";
+import { ADMIN_EMAIL, DEPLOYED, expectNoAxeViolations, signInAsAdmin } from "./helpers";
 
 const MARK = "E2E gallery test";
 const VIDEO = "https://www.youtube.com/watch?v=aqz-KE-bpKQ";
 const BUCKET = "gallery";
 
 test.skip(!ADMIN_EMAIL, "ADMIN_EMAIL is needed to sign in");
+test.skip(DEPLOYED, "Uploads to and lists the storage bucket of the project in .env.local, and would show test items on a live gallery");
 test.setTimeout(300_000);
 
 /** Every file in the bucket, with its size (read only). */

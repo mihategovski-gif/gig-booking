@@ -31,7 +31,7 @@ export async function handleCreateBooking(
   }
 
   // 2. Rate limit per IP.
-  if (!deps.limiter.hit(input.ip)) {
+  if (!(await deps.limiter.hit(input.ip))) {
     return { status: 429, body: { error: "rate_limited" } };
   }
 

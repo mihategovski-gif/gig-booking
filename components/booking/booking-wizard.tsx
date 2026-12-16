@@ -7,23 +7,17 @@
 // the "ask anyway" enquiry form (section 23) with the length and date chosen
 // so far.
 
-import { DateTime } from "luxon";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { z } from "zod";
 import { bookingRequestSchema, invalidDetailFields, type DetailField } from "@/lib/booking-request";
-import { addMonths, monthGrid, type PublicBookingConfig } from "@/lib/booking-wizard";
+import type { PublicBookingConfig } from "@/lib/booking-wizard";
 import { DetailsForm, emptyDetails, type DetailsValues } from "./details-form";
 import { EnquiryForm } from "./enquiry-form";
+import { MonthCalendar, Panel, SlotList, StatusLine, useDateText, type Slot } from "./slot-panels";
 
 type Locale = "mk" | "en";
-
-interface Slot {
-  start: string;
-  end: string;
-  label: string;
-}
 
 type Loaded<T> = { key: string; data?: T; error?: boolean } | null;
 
@@ -135,14 +129,8 @@ export function BookingWizard({
 
   // --- formatting -------------------------------------------------------------
   // Names come from the message files, not the browser, so server and browser agree.
-  const c = useTranslations("Calendar");
-  const num = (n: number) => String(n).replace(".", c("decimalSeparator"));
+  const { longDate, num } = useDateText();
   const hoursText = (h: number) => t("hoursValue", { hours: num(h) });
-  const longDate = (iso: string) => {
-    const d = DateTime.fromISO(iso, { zone: "utc" });
-    return c("dateLong", { weekday: c(`weekdaysLong.${d.weekday}`), day: d.day, month: c(`months.${d.month}`), year: d.year });
-  };
-  const monthTitle = (m: string) => c("monthYear", { month: c(`months.${Number(m.slice(5))}`), year: m.slice(0, 4) });
   const summaryParts: string[] = [hoursText(hours)];
   if (selectedDate) summaryParts.push(longDate(selectedDate));
   if (selectedSlot) summaryParts.push(selectedSlot.label);
@@ -285,7 +273,6 @@ export function BookingWizard({
 
   // --- choose step ----------------------------------------------------------------
   const hourIndex = config.hourOptions.indexOf(hours);
-  const weekdays = [1, 2, 3, 4, 5, 6, 7];
 
   return (
     <div className="mt-8">
@@ -330,101 +317,16 @@ export function BookingWizard({
 
         {/* Panel 2: date */}
         <Panel number={2} title={t("datePanel")}>
-          <div className="flex items-center justify-between gap-2">
-            <button
-              type="button"
-              onClick={() => setMonth(addMonths(month, -1))}
-              disabled={month <= firstMonth}
-              aria-label={t("previousMonth")}
-              className="flex size-11 items-center justify-center rounded-button border border-divider hover:border-accent disabled:cursor-not-allowed disabled:opacity-40"
-            >
-              ‹
-            </button>
-            <p className="font-display text-lg capitalize" aria-live="polite" id="month-title">
-              {monthTitle(month)}
-            </p>
-            <button
-              type="button"
-              onClick={() => setMonth(addMonths(month, 1))}
-              disabled={month >= lastMonth}
-              aria-label={t("nextMonth")}
-              className="flex size-11 items-center justify-center rounded-button border border-divider hover:border-accent disabled:cursor-not-allowed disabled:opacity-40"
-            >
-              ›
-            </button>
-          </div>
-
-          <StatusLine state={monthState} messages={{ loading: t("loadingDates"), error: t("loadError") }} />
-
-          <table
-            className="mt-3 w-full table-fixed border-separate border-spacing-1 text-center"
-            aria-labelledby="month-title"
-            aria-busy={monthState === "loading"}
-            data-testid="month-calendar"
-            data-state={monthState}
-          >
-            <thead>
-              <tr>
-                {weekdays.map((wd) => (
-                  <th key={wd} scope="col" className="pb-1 text-xs font-semibold uppercase text-text-secondary">
-                    <abbr title={c(`weekdaysLong.${wd}`)} className="no-underline">
-                      {c(`weekdaysShort.${wd}`)}
-                    </abbr>
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {monthGrid(month).map((week, wi) => (
-                <tr key={wi}>
-                  {week.map((date, di) => {
-                    if (!date) return <td key={di} />;
-                    const label = longDate(date);
-                    const dayNumber = Number(date.slice(8));
-                    if (freeDates[date]) {
-                      const chosen = date === selectedDate;
-                      return (
-                        <td key={date}>
-                          <button
-                            type="button"
-                            data-date={date}
-                            aria-pressed={chosen}
-                            aria-label={`${label}, ${t("free")}`}
-                            onClick={() => chooseDate(date)}
-                            className={`flex h-11 w-full items-center justify-center rounded-button border-2 font-semibold ${
-                              chosen ? "border-accent bg-accent text-bg" : "border-accent text-text hover:bg-accent/15"
-                            }`}
-                          >
-                            {dayNumber}
-                          </button>
-                        </td>
-                      );
-                    }
-                    const unavailable = monthState === "ready";
-                    return (
-                      <td key={date}>
-                        <span
-                          data-date={date}
-                          className={`flex h-11 items-center justify-center text-muted ${unavailable ? "line-through" : ""}`}
-                        >
-                          <span aria-hidden="true">{dayNumber}</span>
-                          <span className="sr-only">
-                            {label}
-                            {unavailable ? `, ${t("notAvailable")}` : ""}
-                          </span>
-                        </span>
-                      </td>
-                    );
-                  })}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          {monthState === "ready" && (
-            <p className="mt-2 text-sm text-text-secondary">
-              {Object.values(freeDates).some(Boolean) ? t("freeDatesLegend") : t("noDatesThisMonth")}
-            </p>
-          )}
+          <MonthCalendar
+            month={month}
+            onMonth={setMonth}
+            firstMonth={firstMonth}
+            lastMonth={lastMonth}
+            state={monthState}
+            freeDates={freeDates}
+            selectedDate={selectedDate}
+            onChoose={chooseDate}
+          />
           {/* Also shown while availability cannot be loaded (section 9.2). */}
           <button
             type="button"
@@ -455,31 +357,14 @@ export function BookingWizard({
           {slotsState === "ready" && slots.length === 0 && (
             <p className="mt-3 text-sm text-text-secondary">{t("noTimes")}</p>
           )}
-          {slots.length > 0 && (
-            <ul className="mt-3 grid grid-cols-2 gap-2" data-testid="slots">
-              {slots.map((slot) => {
-                const chosen = slot.start === selectedStart;
-                return (
-                  <li key={slot.start}>
-                    <button
-                      type="button"
-                      aria-pressed={chosen}
-                      data-start={slot.start}
-                      onClick={() => {
-                        setSelectedStart(slot.start);
-                        setNotice(null);
-                      }}
-                      className={`min-h-12 w-full rounded-button border-2 px-2 font-semibold tabular-nums ${
-                        chosen ? "border-accent bg-accent text-bg" : "border-accent text-text hover:bg-accent/15"
-                      }`}
-                    >
-                      {slot.label}
-                    </button>
-                  </li>
-                );
-              })}
-            </ul>
-          )}
+          <SlotList
+            slots={slots}
+            selectedStart={selectedStart}
+            onChoose={(start) => {
+              setSelectedStart(start);
+              setNotice(null);
+            }}
+          />
           <p className="mt-4 text-sm text-text-secondary">{t("buffersNote")}</p>
         </Panel>
       </div>
@@ -501,40 +386,5 @@ export function BookingWizard({
         </div>
       </div>
     </div>
-  );
-}
-
-function Panel({
-  number,
-  title,
-  headingRef,
-  children,
-}: {
-  number: number;
-  title: string;
-  headingRef?: React.Ref<HTMLHeadingElement>;
-  children: ReactNode;
-}) {
-  return (
-    <section className="rounded-card border border-divider bg-surface p-5">
-      <h2 ref={headingRef} tabIndex={headingRef ? -1 : undefined} className="mb-4 flex items-baseline gap-3">
-        <span aria-hidden="true" className="font-display text-2xl text-accent">
-          {number}
-        </span>
-        <span className="text-xs font-semibold uppercase tracking-[0.2em]">{title}</span>
-      </h2>
-      {children}
-    </section>
-  );
-}
-
-function StatusLine<S extends string>({ state, messages }: { state: S; messages: Partial<Record<S, string>> }) {
-  const message = messages[state];
-  if (!message) return null;
-  const isError = state === "error";
-  return (
-    <p role={isError ? "alert" : "status"} className={`mt-3 text-sm ${isError ? "text-text" : "text-text-secondary"}`}>
-      {message}
-    </p>
   );
 }

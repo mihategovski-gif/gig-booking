@@ -104,11 +104,30 @@ describe.skipIf(!available)("migration runner", () => {
   it("all real migrations end with piano as the only act (0011_piano_only.sql)", async () => {
     await copyReal(() => true);
     const result = await migrate(t.db, dir, { schema: t.schema });
-    expect(result.applied.at(-1)).toBe("0011_piano_only.sql");
+    expect(result.applied).toContain("0011_piano_only.sql");
     const { rows } = await t.db.query<{ id: string; is_active: boolean; sort_order: number }>(
       "select id, is_active, sort_order from acts order by id",
     );
     expect(rows).toEqual([{ id: "piano", is_active: true, sort_order: 1 }]);
+  });
+
+  it("0012_client_changes.sql marks bookings cancelled before it as cancelled by the artist, with no history rows", async () => {
+    await copyReal((f) => f < "0012");
+    await migrate(t.db, dir, { schema: t.schema });
+    await t.db.query(
+      `insert into bookings (code, status, starts_at, ends_at, block_range, expires_at, client_name, email, phone, event_type, venue_name, venue_address)
+       values ('MIGRATE012', 'cancelled', '2027-06-12T18:00Z', '2027-06-12T22:00Z', '[2027-06-12T17:30Z,2027-06-12T22:15Z)', '2027-06-01T00:00Z',
+               'Ana', 'ana@example.com', '070000000', 'Wedding', 'Hotel', 'Quay 1')`,
+    );
+    await copyReal((f) => f < "0013");
+    const result = await migrate(t.db, dir, { schema: t.schema });
+    expect(result.applied).toEqual(["0012_client_changes.sql"]);
+    const { rows } = await t.db.query<{ cancelled_by: string; changes: number }>(
+      "select cancelled_by, (select count(*)::int from booking_changes) as changes from bookings where code = 'MIGRATE012'",
+    );
+    expect(rows).toEqual([{ cancelled_by: "artist", changes: 0 }]);
+    const settings = await t.db.query<{ client_change_days: number; contact_email: string | null }>("select client_change_days, contact_email from settings");
+    expect(settings.rows).toEqual([{ client_change_days: 3, contact_email: null }]);
   });
 
   it("0011_piano_only.sql refuses to run while a booking includes the removed act, and changes nothing", async () => {

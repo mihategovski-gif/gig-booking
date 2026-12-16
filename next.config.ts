@@ -15,6 +15,8 @@ function galleryImagePattern(): URL[] {
 }
 
 const nextConfig: NextConfig = {
+  // Gmail sending (lib/email.ts): loaded with Node's require, not bundled.
+  serverExternalPackages: ["nodemailer"],
   cacheComponents: true,
   partialPrefetching: true,
   images: {

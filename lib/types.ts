@@ -36,6 +36,12 @@ export interface Settings {
   gigsCalendarId: string | null;
   socialLinks: Record<string, string>;
   serviceArea: string;
+  /** A client may cancel or reschedule online while the gig is at least this many calendar days away (section 24). */
+  clientChangeDays: number;
+  /** Shown to clients and used as Reply-To on client emails; null when not set. */
+  contactEmail: string | null;
+  /** Shown to clients where they are asked to get in touch; null when not set. */
+  contactPhone: string | null;
 }
 
 /** One row of bookable_hours. Times are local wall-clock "HH:MM" or "HH:MM:SS". */

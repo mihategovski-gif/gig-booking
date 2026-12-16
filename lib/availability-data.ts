@@ -1,7 +1,7 @@
 // Real data sources for the availability service: Supabase for settings,
 // bookings and blocked periods, Google for calendars.
 import "server-only";
-import { notificationEmail } from "./admin-auth";
+import { adminEmailList } from "./admin-auth";
 import { DateTime } from "luxon";
 import type { Interval } from "./availability";
 import {
@@ -44,12 +44,13 @@ export const supabaseAvailabilityData: AvailabilityData = {
   async loadBookings(range) {
     const { data, error } = await db()
       .from("bookings")
-      .select("status, expires_at, block_range")
+      .select("id, status, expires_at, block_range")
       .in("status", ["pending", "accepted"])
       .filter("block_range", "ov", rangeLiteral(range));
     if (error) fail("bookings", error);
     return (data ?? []).map(
       (row): StoredBooking => ({
+        id: String(row.id),
         status: row.status,
         expiresAt: DateTime.fromISO(row.expires_at, { zone: "utc" }),
         blockRange: parseTstzRange(row.block_range),
@@ -108,7 +109,7 @@ export function availabilityService(): AvailabilityService {
     health: createCalendarHealth({
       store: supabaseCalendarStatusStore,
       sendEmail: (message) => sendEmail(message),
-      adminEmail: notificationEmail(process.env.ADMIN_EMAIL),
+      adminEmails: adminEmailList(process.env.ADMIN_EMAIL),
       appUrl: appUrl(),
       serviceAccountEmail: process.env.GOOGLE_SERVICE_ACCOUNT_EMAIL?.trim() || "",
     }),

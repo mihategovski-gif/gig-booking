@@ -6,10 +6,11 @@ import { PKCE_COOKIE, secureCookies } from "@/lib/admin-auth";
 import { handleAdminLogin, LINK_RATE_LIMIT, LOGIN_RATE_LIMIT } from "@/lib/admin-login";
 import { appUrl } from "@/lib/availability-data";
 import { adminEmailFromEnv, authApi, readJson } from "@/lib/admin-session";
-import { clientIp, createRateLimiter } from "@/lib/rate-limit";
+import { clientIp } from "@/lib/rate-limit";
+import { sharedRateLimiter } from "@/lib/rate-limit-data";
 
-const ipLimiter = createRateLimiter(LOGIN_RATE_LIMIT);
-const linkLimiter = createRateLimiter(LINK_RATE_LIMIT);
+const ipLimiter = sharedRateLimiter("admin_login", LOGIN_RATE_LIMIT);
+const linkLimiter = sharedRateLimiter("admin_link", LINK_RATE_LIMIT);
 
 export async function POST(request: NextRequest) {
   const result = handleAdminLogin(

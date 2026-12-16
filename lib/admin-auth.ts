@@ -42,11 +42,6 @@ export function adminEmailList(adminEmail: string | null | undefined): string[] 
   return [...new Set(list)];
 }
 
-/** The address that receives the artist's notifications: the first one in ADMIN_EMAIL. */
-export function notificationEmail(adminEmail: string | null | undefined): string | null {
-  return adminEmailList(adminEmail)[0] ?? null;
-}
-
 /**
  * The only check that decides admin access: the candidate equals one of the
  * ADMIN_EMAIL addresses. An empty ADMIN_EMAIL matches nothing.

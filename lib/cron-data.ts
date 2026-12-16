@@ -1,6 +1,6 @@
 // Real dependencies of the hourly job: Supabase (secret key), Google, Resend.
 import "server-only";
-import { notificationEmail } from "./admin-auth";
+import { adminEmailList } from "./admin-auth";
 import type { DateTime } from "luxon";
 import { supabaseAdminBookingStore } from "./admin-data";
 import { appUrl, supabaseAvailabilityData, supabaseCalendarStatusStore } from "./availability-data";
@@ -130,6 +130,12 @@ export const supabaseCronStore: CronStore = {
     if (error) fail("delete old enquiries", error);
     return (data ?? []).length;
   },
+
+  async pruneRateLimits(before) {
+    const { data, error } = await db().rpc("prune_rate_limits", { p_before: isoOf(before) });
+    if (error) fail("delete old rate-limit windows", error);
+    return Number(data ?? 0);
+  },
 };
 
 let job: HourlyJob | null = null;
@@ -145,7 +151,7 @@ export function hourlyJob(): HourlyJob {
     health: createCalendarHealth({
       store: supabaseCalendarStatusStore,
       sendEmail: (message) => sendEmail(message),
-      adminEmail: notificationEmail(process.env.ADMIN_EMAIL),
+      adminEmails: adminEmailList(process.env.ADMIN_EMAIL),
       appUrl: appUrl(),
       serviceAccountEmail: process.env.GOOGLE_SERVICE_ACCOUNT_EMAIL?.trim() || "",
     }),

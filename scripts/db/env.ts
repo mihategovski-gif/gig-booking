@@ -29,6 +29,8 @@ export function redact(message: string): string {
     process.env.DATABASE_URL,
     process.env.TEST_DATABASE_URL,
     process.env.SUPABASE_SECRET_KEY,
+    process.env.GMAIL_APP_PASSWORD,
+    process.env.GMAIL_APP_PASSWORD?.replace(/\s+/g, ""),
   ].filter((s): s is string => !!s && s.length > 0);
 
   for (const raw of [process.env.DATABASE_URL, process.env.TEST_DATABASE_URL]) {

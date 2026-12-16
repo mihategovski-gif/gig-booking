@@ -11,7 +11,6 @@ import {
   hasAdminAccess,
   isAdminEmail,
   normalizeEmail,
-  notificationEmail,
   PKCE_COOKIE,
   refreshSession,
   REFRESH_COOKIE,
@@ -105,11 +104,6 @@ describe("several admin addresses in ADMIN_EMAIL (comma-separated)", () => {
     expect(isAdminEmail("someone@example.test", TWO)).toBe(false);
     expect(isAdminEmail(TWO, TWO)).toBe(false); // the whole list is not an address
     expect(isAdminEmail("", " , ")).toBe(false);
-  });
-  it("sends notifications to the first address only", () => {
-    expect(notificationEmail(TWO)).toBe("artist@example.test");
-    expect(notificationEmail(ADMIN)).toBe("artist@example.test");
-    expect(notificationEmail("")).toBeNull();
   });
   it("sends the sign-in link to the address that asked, one per minute per address", async () => {
     const env = loginEnv({ adminEmail: TWO });

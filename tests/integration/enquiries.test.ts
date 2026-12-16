@@ -144,7 +144,8 @@ describe.skipIf(!available)("enquiries (integration)", () => {
       expect(artist.text).toContain(`/admin/enquiries#enquiry-${e.id}`);
       for (const m of env.mailbox) expect(m.text).not.toContain("/booking/");
       expect(client.idempotencyKey).toBe(`enquiry-${e.id}-client`);
-      expect(artist.idempotencyKey).toBe(`enquiry-${e.id}-artist`);
+      // One key per admin address: the base key and a short hash of the address.
+      expect(artist.idempotencyKey).toMatch(new RegExp(`^enquiry-${e.id}-artist-[0-9a-f]{12}$`));
     });
   });
 

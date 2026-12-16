@@ -11,7 +11,7 @@ import { expect, test, type APIRequestContext } from "@playwright/test";
 import { DateTime } from "luxon";
 import { calendarApi } from "../../lib/calendar";
 import { adminDb, appEventsFor, deleteBookingByCode, findBooking, gigsCalendarId } from "../../scripts/bookings/booking-tools";
-import { ADMIN_EMAIL, DEPLOYED, expectNoAxeViolations, freeDate, outboxEmails, signInAsAdmin } from "./helpers";
+import { ADMIN_EMAIL, ADMIN_EMAILS, DEPLOYED, expectNoAxeViolations, freeDate, outboxEmails, signInAsAdmin } from "./helpers";
 
 const ZONE = "Europe/Skopje";
 const MONTHS_AHEAD = 4; // booking-live.spec.ts uses 3; the two may run at the same time
@@ -182,8 +182,11 @@ test("the artist accepts, declines, moves and cancels requests; the Gigs calenda
     expect(toA[3].text).toContain("The venue closed.");
     const toB = await outboxEmails(startedAt, (m) => m.to === CLIENT_B, 2);
     expect(toB.map((m) => m.subject.split(" · ")[0])).toEqual(["Вашето барање е примено", "Вашето барање не е прифатено"]);
-    const toArtist = await outboxEmails(startedAt, (m) => m.to === ADMIN_EMAIL && (m.text.includes(codeA) || m.text.includes(codeB)), 2);
-    for (const m of toArtist) expect(m.subject).toMatch(/^Ново барање: Пијано · /);
+    // Every ADMIN_EMAIL address gets each new request (one email each).
+    for (const admin of ADMIN_EMAILS) {
+      const toAdmin = await outboxEmails(startedAt, (m) => m.to === admin && (m.text.includes(codeA) || m.text.includes(codeB)), 2);
+      for (const m of toAdmin) expect(m.subject).toMatch(/^Ново барање: Пијано · /);
+    }
 
     // --- Sign out: the session no longer works, even with the old cookie --------------
     const before = (await page.context().cookies()).find((c) => c.name === "gb_admin_access")!;

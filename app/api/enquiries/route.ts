@@ -5,9 +5,10 @@
 import type { NextRequest } from "next/server";
 import { handleCreateEnquiry } from "@/lib/enquiries-api";
 import { enquiryService } from "@/lib/enquiries-data";
-import { clientIp, createRateLimiter, ENQUIRY_RATE_LIMIT } from "@/lib/rate-limit";
+import { clientIp, ENQUIRY_RATE_LIMIT } from "@/lib/rate-limit";
+import { sharedRateLimiter } from "@/lib/rate-limit-data";
 
-const limiter = createRateLimiter(ENQUIRY_RATE_LIMIT);
+const limiter = sharedRateLimiter("enquiry", ENQUIRY_RATE_LIMIT);
 
 export async function POST(request: NextRequest) {
   let body: unknown;

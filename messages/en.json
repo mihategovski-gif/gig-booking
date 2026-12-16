@@ -40,6 +40,10 @@
         "title": "{act} for weddings and events in {area} | [ARTIST NAME]",
         "description": "{act} by [ARTIST NAME] for weddings, parties and corporate events in {area}: photos, videos, client reviews and the free dates, with booking online."
       }
+    },
+    "manage": {
+      "title": "Change your booking | [ARTIST NAME]",
+      "description": "Cancel or move your booking with [ARTIST NAME]."
     }
   },
   "Header": {
@@ -203,7 +207,9 @@
       "dateAtTime": "{date} at {time}",
       "greeting": "Hello {name},",
       "signature": "[ARTIST NAME]",
-      "automatic": "This message was sent automatically by the booking site."
+      "automatic": "This message was sent automatically by the booking site.",
+      "contactEmail": "Contact email",
+      "contactPhone": "Contact phone"
     },
     "requestReceived": {
       "subject": "Your request has been received · {date}",
@@ -257,7 +263,9 @@
       "previous": "Previous time",
       "new": "New time",
       "statusLink": "View your booking",
-      "contact": "If the new time does not suit you, reply to this message or call."
+      "contact": "If the new time does not suit you, reply to this message or call.",
+      "introByClient": "As you asked, your booking has moved to a new time. Everything else stays the same.",
+      "changeUntil": "You can cancel or change it online until {date}."
     },
     "reviewRequest": {
       "subject": "How was your event? · {date}",
@@ -298,6 +306,39 @@
       "notABooking": "This is a question, not a booking request: nothing is reserved and no time is held. Reply to the client directly by email or phone.",
       "adminLink": "Open the enquiries in admin",
       "adminNote": "The link opens admin, where you need to sign in. There you can mark the enquiry answered, close it, or turn it into a gig."
+    },
+    "cancelledByClient": {
+      "subject": "Your booking is cancelled · {date}",
+      "intro": "As you asked, the booking below is cancelled. The time is free again."
+    },
+    "withdrawnByClient": {
+      "subject": "Your request is withdrawn · {date}",
+      "intro": "As you asked, the request below is withdrawn. Nothing more is needed from you."
+    },
+    "changeLink": {
+      "subject": "Your link to change the booking · {date}",
+      "intro": "You asked to cancel or change the booking below. Use this button to continue:",
+      "link": "Cancel or change the booking",
+      "validUntil": "The link works once, for 60 minutes (until {time}).",
+      "notYou": "If you did not ask for this, ignore this email. Nothing changes."
+    },
+    "clientCancelled": {
+      "subject": "Client cancelled: {date} · {name}",
+      "intro": "The client cancelled this gig on the website. The time is free again on the site.",
+      "reason": "Client's reason",
+      "noReason": "none given",
+      "calendar": "The site removes the event from the Gigs calendar.",
+      "adminLink": "Open in admin"
+    },
+    "clientWithdrew": {
+      "subject": "Request withdrawn: {date} · {name}",
+      "intro": "The client withdrew this request on the website. The time is free again on the site."
+    },
+    "clientMoved": {
+      "subject": "Client moved the gig: {date} · {name}",
+      "intro": "The client moved this gig to a new time on the website. The new time was free in your calendars.",
+      "calendar": "The site moves the event on the Gigs calendar.",
+      "adminLink": "Open in admin"
     }
   },
   "CalendarEvent": {
@@ -322,14 +363,18 @@
       "accepted": "Booking confirmed",
       "declined": "Request not accepted",
       "cancelled": "Booking cancelled",
-      "expired": "Request lapsed"
+      "expired": "Request lapsed",
+      "cancelledByClient": "You cancelled this booking",
+      "withdrawn": "You withdrew this request"
     },
     "intro": {
       "pending": "The artist has your request and will reply by {deadline} at the latest. Until then the time is held for you.",
       "accepted": "The artist has accepted your request. The date is booked.",
       "declined": "The artist cannot take this booking. The time is free again and nothing more is needed from you.",
       "cancelled": "The artist has cancelled this booking.",
-      "expired": "The request lapsed because it was not answered in time. The time is free again."
+      "expired": "The request lapsed because it was not answered in time. The time is free again.",
+      "cancelledByClient": "The booking was cancelled at your request. The time is free again.",
+      "withdrawn": "The request was withdrawn at your request. Nothing more is needed from you."
     },
     "notConfirmed": "This is a request, not yet a confirmed booking.",
     "pill": {
@@ -350,17 +395,29 @@
     "venue": "Venue",
     "artistMessage": "Message from the artist",
     "emailUsed": "We send news about this request to <strong>{email}</strong>.",
-    "wrongEmail": "If this address is wrong, please get in touch at [CONTACT EMAIL] or [CONTACT PHONE] and give your request code.",
+    "wrongEmail": "If this address is wrong, please get in touch and give your request code.",
     "bookAgain": "Choose another date",
     "keepLink": "Keep this page’s address to check the status later. The link is also in your email.",
     "notFoundHeading": "Request not found",
     "notFound": "There is no request with this code. Please check the link in your email.",
-    "loadError": "This request can’t be loaded right now. Please try again in a moment."
+    "loadError": "This request can’t be loaded right now. Please try again in a moment.",
+    "change": {
+      "heading": "Cancel or change",
+      "acceptedIntro": "You can cancel this booking, or move it to another free time, online until {date}.",
+      "pendingIntro": "You can withdraw this request online until the artist answers.",
+      "button": "Cancel or change",
+      "withdrawButton": "Withdraw the request",
+      "why": "For your security we email a link to the address used for this booking. Open it to continue.",
+      "sending": "Sending…",
+      "sent": "We have emailed a link to {email}. Open it to continue. It works for {minutes} minutes.",
+      "sendError": "The link could not be sent right now. Please try again in a moment.",
+      "tooLate": "Online changes were possible until {date}. To cancel or change the booking now, please get in touch."
+    }
   },
   "Privacy": {
     "label": "Privacy",
     "heading": "Your details and this site",
-    "updated": "Last updated: 23 November 2026",
+    "updated": "Last updated: 6 December 2026",
     "intro": "This page explains, in plain words, what this website stores about you when you send a booking request, why, who else handles it and how long it is kept. “We” means [ARTIST NAME].",
     "who": {
       "heading": "Who is responsible",
@@ -400,7 +457,7 @@
       "accepted": "Confirmed gigs are kept, with their calendar entry, as a record of the artist’s work. If you want yours deleted, ask us.",
       "reviews": "A review is kept as long as its gig is kept. If you want yours taken off the site or deleted, ask us.",
       "emails": "Emails about your request stay in your mailbox and the artist’s. The email service keeps a copy for a short time, as its own rules set.",
-      "ip": "To stop the form being misused, the site counts the requests sent from each IP address for one hour. This count is kept only in the server’s memory and is never saved.",
+      "ip": "To stop the forms being misused, the site counts the requests sent from each IP address in each hour. The count is stored in the database under a code made from the IP address with a secret key, never the address itself, and deleted after 24 hours.",
       "enquiries": "Questions about a date are deleted automatically {months, plural, one {# month} other {# months}} after you sent them, once the artist has closed them. If a question led to a gig, the gig is kept as described above."
     },
     "cookies": {
@@ -557,6 +614,50 @@
     "hosts": {
       "youtube": "YouTube",
       "vimeo": "Vimeo"
+    }
+  },
+  "Contact": {
+    "email": "Email",
+    "phone": "Phone"
+  },
+  "Manage": {
+    "label": "Your booking",
+    "heading": "Cancel or change",
+    "lastDay": "You can make changes online until {date}.",
+    "pendingNote": "The artist has not answered this request yet. You can withdraw it. To ask for another time, withdraw it and send a new request.",
+    "rescheduleHeading": "Move to another date or time",
+    "rescheduleIntro": "The length stays {hours}. Only times the artist is free are shown, from {date} on.",
+    "datePanel": "New date",
+    "timePanel": "New start time",
+    "newTime": "New",
+    "chooseTime": "Choose a date and a start time.",
+    "confirmMove": "Move the booking",
+    "cancelHeading": "Cancel the booking",
+    "withdrawHeading": "Withdraw the request",
+    "cancelIntro": "The time becomes free again and the artist is told by email. This cannot be undone.",
+    "reason": "Reason (optional)",
+    "reasonHint": "The artist sees this. At most 500 characters.",
+    "cancelButton": "Cancel the booking",
+    "withdrawButton": "Withdraw the request",
+    "confirmCancelTitle": "Cancel this booking?",
+    "confirmWithdrawTitle": "Withdraw this request?",
+    "confirmCancel": "Yes, cancel it",
+    "confirmWithdraw": "Yes, withdraw it",
+    "keep": "No, keep it",
+    "working": "Working…",
+    "moved": "Your booking has been moved. We have emailed you the new time.",
+    "nothing": "This booking can no longer be changed online.",
+    "invalidHeading": "This link no longer works",
+    "invalidBody": "A change link works for {minutes} minutes and only once. You can ask for a new one on the booking page.",
+    "toStatus": "Go to the booking page",
+    "errors": {
+      "invalid_link": "This link no longer works. Ask for a new one on the booking page.",
+      "too_late": "It is now too late to change this booking online. Please get in touch.",
+      "not_changeable": "This booking can no longer be changed online.",
+      "slot_taken": "That time has just been taken. Please choose another.",
+      "calendar_unavailable": "Free times can't be checked right now. Please try again in a moment.",
+      "rate_limited": "Too many attempts. Please try again later.",
+      "generic": "Something went wrong. Please try again."
     }
   }
 }

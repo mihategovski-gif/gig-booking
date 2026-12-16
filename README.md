@@ -33,7 +33,7 @@ Stop the dev server with Ctrl+C.
 | `npm run db:status` | Lists applied and pending migrations. Changes nothing |
 | `npm run calendar:set -- --blocking <id> --gigs <id>` | Stores the Google calendar IDs in settings (see "Google Calendar setup"). No arguments: shows them |
 | `npm run calendar:check` | Tests reading the blocking calendars and writing to the Gigs calendar; removes its test event |
-| `npm run email:check` | Sends one test email to `ADMIN_EMAIL` through Resend and says whether it was accepted |
+| `npm run email:check` | Sends one test email to each `ADMIN_EMAIL` address through Resend and says for each whether it was accepted |
 | `npm run cron:hourly` | Runs the hourly job once, here on your computer, with `.env.local` (same database, calendar and email as the site; no dev server needed). `-- --url https://your-site` asks that site to run it instead (needs `CRON_SECRET`). See "Hourly job" |
 | `npm run booking:delete -- <CODE>` | Deletes one test booking by its code, with its event on the Gigs calendar and its review. For test requests only: a real request should be declined or cancelled in admin, so the client is told |
 | `npm run review:demo -- --email <you>` | Creates one test gig, accepted and over two days ago, with you as the client, so you can try leaving a review (see "Reviews"). Add `--en` for English |
@@ -87,8 +87,23 @@ Free times are cached for 60 seconds, so a new calendar event removes the matchi
 
 Emails go out through Resend (`RESEND_API_KEY`, `EMAIL_FROM`). Until the artist's domain is verified in Resend, `EMAIL_FROM` is Resend's test sender (`...@resend.dev`), and Resend then delivers **only to the address of the Resend account itself**. Every other address is refused, including `+tag` variants of it. While testing:
 
-- The first `ADMIN_EMAIL` address should be the Resend account's address, or the artist's "new request" emails are not delivered. `npm run email:check` tells you.
+- Every `ADMIN_EMAIL` address receives the artist's notifications, but only the one that is the Resend account's address actually gets them. The other admins get nothing until the domain is verified (the server log says `email (artist: new request): not delivered`). `npm run email:check` tests each address.
 - A client email to any other address is not delivered. The booking itself still goes through; the server log says `email (client: request received): not delivered`.
+
+**Sending through Gmail (no domain needed).** Until there is a domain to verify in Resend, the site can send every email through a Gmail account instead, and then clients and every admin get their emails. Set it up once:
+
+1. In the Google account you want to send from, turn on 2-Step Verification (Google Account > Security).
+2. Create an app password: Google Account > Security > 2-Step Verification > **App passwords** (or https://myaccount.google.com/apppasswords). Name it `gig-booking`. Google shows 16 letters in four groups; copy them.
+3. Add two lines to `.env.local`:
+   ```
+   GMAIL_USER=the.gmail.address@gmail.com
+   GMAIL_APP_PASSWORD=abcd efgh ijkl mnop
+   ```
+4. Restart `npm run dev` and run `npm run email:check`: every admin address should show OK.
+
+Emails then come from that Gmail address, with the display name from `EMAIL_FROM` (for example `Bookings`), and replies go to the contact email in Settings when it is set. Gmail sends at most about 500 emails a day from a personal account. The admin whose address is `GMAIL_USER` may find the site's emails under Sent or All Mail rather than the inbox, because Gmail files mail sent to yourself that way. To go back to Resend, delete the two lines and restart.
+
+**Local testing without a verified domain.** Put `EMAIL_OUTBOX_FILE=.local-mail/outbox.jsonl` in `.env.local` and restart `npm run dev`: every email the site sends (to each admin and to clients) is then written to that file, one JSON line each with the recipient, subject and text, and nothing is sent. `.local-mail/` is ignored by Git, and a production build ignores the variable. `npm run email:check` refuses to run while it is set, because it would test nothing; remove the line, or in Git Bash run `EMAIL_OUTBOX_FILE= npm run email:check` (in PowerShell an empty value removes the variable, so this does not work there). The end-to-end tests set their own value and are not affected.
 
 To send to everyone: Resend > Domains > Add domain, add the DNS records it shows, wait for "Verified", then set `EMAIL_FROM` to an address on that domain, for example `Bookings <bookings@your-domain.mk>`.
 
@@ -98,7 +113,7 @@ Eight end-to-end tests use the real database and Gigs calendar with made-up `exa
 
 ## Admin
 
-The admin area is at `/admin` (http://localhost:3000/admin locally). Only the addresses in `ADMIN_EMAIL` can sign in, with a link sent by email; there is no password. `ADMIN_EMAIL` holds one address, or several separated by commas (`first@example.com,second@example.com`). The first one receives the artist's notifications. After adding an address, run `npm run db:setup` so it gets a Supabase user, and set the same value on the host.
+The admin area is at `/admin` (http://localhost:3000/admin locally). Only the addresses in `ADMIN_EMAIL` can sign in, with a link sent by email; there is no password. `ADMIN_EMAIL` holds one address, or several separated by commas (`first@example.com,second@example.com`). Each of them receives the artist's notifications (one email each). After adding an address, run `npm run db:setup` so it gets a Supabase user, and set the same value on the host.
 
 1. Open `/admin/login`, enter one of the `ADMIN_EMAIL` addresses, press "Испрати линк за најава". The page always says a link is on its way "if this address has access", whatever address is typed: it never reveals which address is the admin's.
 2. Open the email from Supabase (subject "Your Magic Link" by default) **in the same browser** and click the link. It is valid for one hour; only the newest link works. At most one link per minute is sent to each address.
@@ -170,7 +185,8 @@ and put the same value in `.env.local` and, in milestone 14, in Netlify's enviro
 - `/mk/gallery`, `/en/gallery`: the gallery (see "Gallery").
 - `/mk/reviews`, `/en/reviews`: approved reviews, their average and count, and the social links.
 - `/mk/review/<link>`: the review form, opened only from the review-request email. Not indexed by search engines.
-- `/mk/booking/<CODE>`: the client's status page, linked from every email. Shows the status, the request, the artist's message and the email address used. Not indexed by search engines.
+- `/mk/booking/<CODE>`: the client's status page, linked from every email. Shows the status, the request, the artist's message and the email address used, the contact email and phone from Settings, and, while the client may still change the booking online, "Cancel or change" (see "Client cancel and reschedule"). Not indexed by search engines.
+- `/mk/booking/<CODE>/manage?token=...`: the manage page, opened only from the one-time link emailed by "Cancel or change". Not indexed by search engines, and it sends no Referer, so the token in its address goes nowhere else.
 - `/mk/book`, `/en/book`: the booking page. There is no choice of act: it starts with the length, and every request is for piano. Under the calendar, "Вашиот датум не е слободен? Прашајте сепак" / "Is your date not free? Ask anyway" opens the enquiry form (see "Enquiries").
 - `/mk/privacy`, `/en/privacy`: the privacy page (see below). The hold time and the two retention periods on it come from Settings.
 
@@ -190,12 +206,14 @@ Text in brackets is content the artist has not given yet. All are in `messages/e
 | `[SHORT DESCRIPTION OF THE ARTIST AND THE PIANO SETS.]` / `[КРАТОК ОПИС НА УМЕТНИКОТ И НА ПИЈАНО НАСТАПОТ.]` | Home page, under the headline |
 | `[HERO VIDEO]` / `[ВИДЕО ЗА НАСЛОВНАТА СТРАНИЦА]` | Home page media area, until there is a video |
 | `[PIANO DESCRIPTION]` / `[ОПИС НА ПИЈАНО НАСТАПОТ]` | Home page piano card, while the description in admin Settings > Настапи is empty |
-| `[CONTACT EMAIL]` / `[Е-ПОШТА ЗА КОНТАКТ]` | Status page ("if this address is wrong"), privacy page (twice) |
-| `[CONTACT PHONE]` / `[ТЕЛЕФОН ЗА КОНТАКТ]` | Status page, privacy page |
+| `[CONTACT EMAIL]` / `[Е-ПОШТА ЗА КОНТАКТ]` | Privacy page (three times) |
+| `[CONTACT PHONE]` / `[ТЕЛЕФОН ЗА КОНТАКТ]` | Privacy page |
 | `[LEGAL NAME]` / `[ПРАВНО ИМЕ]` | Privacy page, "Who is responsible" |
 | `[SOCIAL MEDIA LINKS]` / `[ЛИНКОВИ ДО СОЦИЈАЛНИТЕ МРЕЖИ]` | Footer and the reviews page, while no social links are set. Add them in admin Settings > Социјални мрежи (a name such as Instagram and the full `https://` address); the placeholder then disappears by itself |
 
 The review form also says `[CONTACT EMAIL]` / `[Е-ПОШТА ЗА КОНТАКТ]` for a link that does not work, and the review-request email names `[ARTIST NAME]`.
+
+The status page, the manage page and the client emails show the contact email and phone typed in admin Settings > "Промени од клиентите" instead of placeholders; while those are empty they show nothing.
 
 `[PIANO DESCRIPTION]` also shows on the piano page while the description in Settings is empty. `[ACT DESCRIPTION]` / `[ОПИС НА НАСТАПОТ]` is only for an act other than piano, so it is never shown today.
 
@@ -216,6 +234,8 @@ The page is written in plain words from what the site actually does. It is not l
 11. **Reviews** (added in milestone 8): the page says a review is published only after the artist reads it, with the chosen name, event type, act and month; that the artist may reply or take it down but not change it; and that a review is kept as long as its gig. Check that this is how you want to treat reviews, and whether publishing them needs anything more than the client sending the form (the form states plainly what is shown).
 12. **Enquiries** (added in milestone 10): the page says what an enquiry stores, that it is used only to answer the question and reserves nothing, and that closed enquiries are deleted 12 months after they were sent (Settings). New and answered ones are kept until the artist closes them. Check this is how you want to treat them.
 13. **Photos and videos** (added in milestone 11): the page says the gallery may show guests, that hidden details such as the location are removed before a photo is stored, that anyone in a photo or video can ask for it to be taken down at `[CONTACT EMAIL]`, and that YouTube or Vimeo are contacted (and may set cookies) only when a visitor presses play. The cookie section and the Supabase line now mention this. Check that this is how you want to treat photos of guests.
+14. **Request counts per IP address** (changed in milestone 14): the page now says the counts are stored in the database under a code made from the IP address with a secret key (HMAC), never the address itself, and deleted after 24 hours. Such a code is still personal data in law; confirm the wording, and have the Macedonian sentence checked.
+15. **Gmail as the email service** (added in milestone 14): while the site sends through Gmail (DEPLOYMENT.md, 3A), Google sends the emails instead of Resend. The "Who else handles your details" list names Resend for emails; change that line if you stay with Gmail for launch.
 
 ## Reviews
 
@@ -262,7 +282,7 @@ Bookable hours, notice and the booking horizon do not apply, and past dates are 
 
 For a date that shows no free time, a client can still ask (plan section 23). An enquiry is a question, not a booking: it holds no time, writes nothing to Google Calendar and has no status page. The form, its confirmation and both emails say so.
 
-**What the client does**: on the booking page, under the calendar, "Is your date not free? Ask anyway" opens the form, with the acts and length already chosen. Required: the date (today up to the last bookable date), name, email and the consent box. Optional: act, length, preferred start time, phone and a message. After sending, the page says "Question sent" and that nothing is reserved; the client stays on the booking page.
+**What the client does**: on the booking page, under the calendar, "Is your date not free? Ask anyway" opens the form, with the length and date already chosen. Required: the date (today up to the last bookable date), name, email and the consent box. Optional: length, preferred start time, phone and a message. After sending, the page says "Question sent" and that nothing is reserved; the client stays on the booking page.
 
 **Emails**: you get "Ново прашање за <date>: <name>" with everything they wrote and a link to admin. The client gets "Your question about <date>" / "Вашето прашање за <date>", which says it is a question, not a booking, and that you will reply directly. The site sends no replies: answer by your own email or phone.
 
@@ -273,10 +293,36 @@ For a date that shows no free time, a client can still ask (plan section 23). An
 
 **Try it yourself** (with `npm run dev` running):
 
-1. Open http://localhost:3000/en/book (or `/mk/book`), choose an act, and under the calendar press "Is your date not free? Ask anyway".
+1. Open http://localhost:3000/en/book (or `/mk/book`) and under the calendar press "Is your date not free? Ask anyway".
 2. Choose a date, fill in your name, **the Resend account's address** as the email (until the domain is verified Resend delivers only there), tick the consent box and press "Send question". The page shows "Question sent" and "This is not a booking".
 3. Your inbox: two emails, "Your question about ..." (what the client gets) and "Ново прашање за ..." (what you get).
 4. http://localhost:3000/admin: the menu shows **Прашања 1**. The card says "Ново". Press **Направи свирка**, add a type of event and a venue, save: the card turns "Одговорено" with the gig's code. Then delete that test gig with **Откажи** on Свирки (or `npm run booking:delete -- <CODE>`) and press **Затвори** on the enquiry.
+
+## Client cancel and reschedule
+
+Clients can cancel or move their own gig without phoning you (plan section 24). What passes the rules happens at once; you get an email each time.
+
+**The rules** (Settings > "Промени од клиентите"):
+
+- A **confirmed gig** can be cancelled or moved online while it is at least **3 calendar days** away, in Skopje time: for a gig on the 20th, until the end of the 17th. The number is a setting (0 to 60).
+- A **new date** must also be at least that many days away, and only times you are free are offered: the same check as the booking page (bookable hours, setup and pack-down, notice, how far ahead, your Google calendars, blocked dates, other bookings), with the gig itself left out. The length and act stay the same; for a different length the client has to contact you.
+- A **request you have not answered** can be withdrawn at any time.
+- A gig with **no email** (added in admin without one) cannot be changed online.
+
+**What the client does**: on the status page, "Cancel or change" / "Откажи или промени" emails a link to the address used for the booking, because the status link is often forwarded to a venue or a planner and must not be enough on its own. The link works once, for 60 minutes; a new one can be asked for after 5 minutes. On the page it opens, the client either picks a new date and start time (the same calendar as the booking page, opening at the gig's month) and presses "Move the booking", or gives an optional reason and cancels ("Withdraw the request" for a request). Opening the page changes nothing.
+
+**What happens**: a move updates the event on the Gigs calendar and frees the old time; a cancel deletes the event and frees the time. The client gets "New time for your booking" or "Your booking is cancelled" ("as you asked"); you get "Клиентот ја премести свирката" or "Клиентот откажа", with the reason. In admin, **Свирки** lists the clients' changes of the last 30 days at the top, each gig and request shows its history, and a cancelled booking shows "Откажано од клиентот" or "Повлечено од клиентот".
+
+**When a client phones to cancel**: use **Откажи** on Свирки and tick "На барање на клиентот". The booking then counts as cancelled by the client, and their email says it was cancelled at their request.
+
+**Contact details** (Settings > "Промени од клиентите"): the contact email and phone are shown on the status and manage pages and at the end of every client email, and the contact email is where clients' replies go (Reply-To). Use an address clients may see; Settings warns if it is one of the admin sign-in addresses. Leave a field empty and it is not shown.
+
+**Try it yourself** (with `npm run dev` running):
+
+1. In admin, Свирки > Додај свирка: a gig more than 3 days ahead, with **the Resend account's address** as the client's email (until the domain is verified Resend delivers only there).
+2. Open the status page from the confirmation email (or http://localhost:3000/en/booking/CODE), press "Cancel or change", and open the link in the email that arrives.
+3. Move the gig: it moves on your Gigs calendar and you get two emails. Ask for a new link on the status page and cancel it: the event disappears.
+4. Delete the test gig with `npm run booking:delete -- <CODE>`.
 
 ## Gallery
 
@@ -355,13 +401,31 @@ So that people searching for a pianist in your area find the site, and shared li
 
 ## Deployment
 
-To be written by the agent in milestone 14.
+Every step, from the database to hosting, the hourly job, email and the domain, is in **[DEPLOYMENT.md](DEPLOYMENT.md)**, with a checklist for after the first deploy.
 
 ## Decisions
 
 Decisions the agent made that the plan does not cover. Newest first.
 
-- 2026-12-02, client cancel and reschedule (planned, not built yet):
+- 2026-12-06, milestone 14 (hardening and deployment):
+  - **Rate limits counted in the database** (plan sections 8.1, 8.2, 14 and 24; three "Before launch" items). On a serverless host each instance counted on its own and started from zero, so the in-memory limits did little. Migration `0013_rate_limits.sql` (applied) adds `rate_limit_hits` (row level security on, no policies, server key only; checked live: the public key gets "permission denied"), `rate_limit_hit()` and `prune_rate_limits()`. Every limit now uses it: bookings, enquiries, reviews, the change link, client cancel and reschedule (together), admin sign-in per IP and the sign-in link per address (`sharedRateLimiter` in `lib/rate-limit-data.ts`). Same numbers as before. Two changes of meaning: the windows are **fixed** (the count starts again on the hour, so at most twice the limit can pass around a boundary), and refused requests are counted too. The client is stored only as HMAC-SHA256 of the IP (or the admin address) keyed with `SUPABASE_SECRET_KEY`, never the IP itself: a plain hash of an IPv4 address could be reversed by trying them all. Rotating that key just starts the counts again. If the database cannot be reached the request is **allowed** and the failure is logged without the key, so a limit can never take the site down. The in-memory limiter stays for tests, and the end-to-end test server uses it (`RATE_LIMITS_IN_MEMORY=1`, set by `playwright.config.ts`): with the shared count, test runs in the same hour used up each other's 5 bookings and the third run got 429. A production build ignores the variable, like `EMAIL_OUTBOX_FILE`. Your own `npm run dev` uses the shared count, so more than 5 test bookings an hour from your computer get "too many requests" until the next hour.
+  - **Admin sign-in**: both limit checks now run after the response is sent (Next.js `after`), for every address alike. They need a database call, and doing it only for admin addresses before answering would make the answer's timing reveal them (plan section 8.2). The response is the same neutral one as before.
+  - **Hourly job, housekeeping step**: after task 6 it deletes rate-limit windows that started more than 24 hours ago (`RATE_LIMIT_KEEP_HOURS`; the longest window is one hour), reported as `rateLimits` and as "rate-limit windows deleted" in the log line. It needs no settings, so it runs even when they cannot be read. This is the second place the app deletes rows in bulk (after task 5); the rows hold no personal data.
+  - **Review form**: its two length limits moved to `lib/review-limits.ts`. The form imported them from `lib/reviews.ts`, which (through `lib/email.ts`) loads nodemailer, and Turbopack then failed to build the review page at all. A unit test (`tests/unit/client-imports.test.ts`) now follows every browser component's imports through `lib/` and fails if any reaches Node's built-ins, nodemailer, `pg`, `sharp`, the Google client or `server-only`.
+  - **Production build checked**: `next build` succeeds; under `next start` every public page, the sitemap, robots.txt, `/api/availability`, `/api/reviews`, the change-link route (through the new limiter) and the admin login answer correctly, and admin API routes give 401. The log line "page metadata: settings unavailable ... During prerendering, fetch() rejects" comes from the prerender pass only: page titles are made at request time and do show the settings (checked by setting the service area to "Skopje" for a few seconds; it was set back to empty).
+  - **End-to-end**: the client-change test now expects one "moved" and one "cancelled" email per `ADMIN_EMAIL` address; the admin-access test, about 100 requests in a row, has 120 seconds instead of 30, because the dev server compiles each route on its first request and the run timed out beside the other workers.
+
+- 2026-12-03, milestone 13 (client cancel and reschedule), as built:
+  - **Database** (migration `0012_client_changes.sql`, applied): the three settings; on `bookings` `cancelled_by`, `cancel_reason`, `manage_token_hash` (SHA-256 of the link's token; the token itself is never stored) and `manage_token_expires_at`; the `booking_changes` table. Bookings cancelled before 0012 count as cancelled by the artist and have no history rows. A trigger records every cancellation, whatever path cancels (admin or client), and defaults `cancelled_by` to the artist; the two functions that change times (`change_booking_time`, replaced in 0012, and the new `client_reschedule_booking`) record time changes. `client_cancel_booking` and `client_reschedule_booking` lock the booking and check the link, the status and the deadline again inside the transaction, reading the timezone and the number of days from settings, so the server's and the database's checks cannot disagree.
+  - **Deadline arithmetic**: the gig's local start date minus the days is the last day; a client may act while today's local date is on or before it. With 0 days, changes are possible until the gig starts. The new date must be on or after today plus the days.
+  - **Change link limits**: one link per booking per 5 minutes, enforced in the database (so it holds across server instances): a new link is stored only when the current one would expire within 55 minutes. A successful action voids the link, so the client can ask for a new one straight away. Per IP: 10 link requests per hour, and 10 cancel or reschedule attempts per hour together, counted in memory like the other limits. Asking for a link always answers the same (also for unknown codes and when limited); only a database failure answers 503, so the page can say to try again.
+  - **Reschedule**: the free times come from the same pure `getFreeSlots`; the availability service got an option to ignore one booking and to take its length and act as stored (not checked against the current length settings, so a gig added in admin with an unusual length can still be moved). The gig's current start is not offered. The final check reads the calendars fresh, then the database's overlap rule decides. A start that is not offered (off the slot step, outside hours) is refused as `slot_taken`; a date that is too soon is a 400.
+  - **Manage page**: no Referer leaves it (`referrer: no-referrer`), the language switch leads to the status page (the token is not carried over), the calendar opens at the gig's month. The Book page's date and time panels were moved into `components/booking/slot-panels.tsx` and are shared, unchanged.
+  - **Status page**: "You cancelled this booking" / "You withdrew this request" when the client did; after the deadline it says until when changes were possible and shows the contact details. `[CONTACT EMAIL]` and `[CONTACT PHONE]` there were replaced by the settings; the privacy page and the review page keep their placeholders, because they are legal text the artist confirms (suggestion: fill them from Settings too once the details are final).
+  - **Admin**: "Промени од клиенти (последни 30 дена)" at the top of Свирки (cancelled gigs leave the gig table, so they would otherwise only show under Requests, and only for website requests); history lines on request cards and gig rows; a warning in Settings when the contact email is an admin address (only a yes/no leaves the server).
+  - **Emails**: the contact block and Reply-To are added to every client email (requests, decisions, enquiries, review requests), not only the new ones, because every one says "reply to this message". Artist emails get neither.
+  - **Not changed**: `db:setup` still lists the nine tables of `0001` (as it already did not list `calendar_status` and `job_runs`).
+- 2026-12-02, client cancel and reschedule (planned before it was built):
   - **Owner's rules**: a client may cancel or reschedule a confirmed gig online up to 3 days before it; a new date must also be at least 3 days away, and the artist must be free at the new time. Changes that pass take effect immediately (owner's choice), the artist gets an email. Both the old and the new date must meet the deadline (owner's choice). Days are local calendar dates in Skopje time, so for a gig on the 20th the last day is the 17th (owner's choice). Plan section 24, with edge cases 19 to 25.
   - **Defaults the agent chose**, listed in plan section 18: a pending request can be withdrawn at any time; a reschedule keeps the length; actions need a one-time link emailed to the booking's address (valid 60 minutes), because the status link is often forwarded; contact email and phone in Settings, used as Reply-To on client emails (fixing "reply to this email" replies that went to the sending address); the artist's Cancel gets "At the client's request".
   - **Milestones**: this is the new milestone 13; Hardening and deployment moved to 14.
@@ -380,7 +444,8 @@ Decisions the agent made that the plan does not cover. Newest first.
   - **Where the word is still found**: git history, the applied migrations `0001_init.sql` and `0011_piano_only.sql`, this entry and the short notes marking older decisions as superseded, and the tests that check the removed act is refused (they must name it).
 
 - 2026-11-30, after milestone 12:
-  - **Two admins** (owner's instruction, a change to plan section 8.2, which allowed one address; the plan was updated to match on 2026-12-02). `ADMIN_EMAIL` may list several addresses separated by commas; each is trimmed and lowercased (`adminEmailList` in `lib/admin-auth.ts`). Any of them can sign in, and the per-request check accepts a session of any of them. Only the **first** address receives the artist's notifications (owner's choice, `notificationEmail`). The sign-in link goes to the address that was typed, and the one-link-per-minute limit applies to each address separately, so one admin cannot hold back the other's link. `db:setup` creates and confirms a Supabase user for each address and still never prints them. A single address works exactly as before.
+  - **Gmail as an alternative sender** (owner's instruction, 2026-12-06; plan section 3 says Resend, behind one `sendEmail()` so the provider can be swapped). Without a domain, Resend's test sender delivers only to the Resend account's own address, so clients and the second admin got nothing. When `GMAIL_USER` and `GMAIL_APP_PASSWORD` are both set, `sendEmail()` in `lib/email.ts` sends through Gmail's SMTP server (`smtp.gmail.com`, port 465, TLS) with nodemailer; otherwise Resend exactly as before. The test outbox (`EMAIL_OUTBOX_FILE`) still comes first. From is always the Gmail address, because Gmail rewrites any other; the display name comes from `EMAIL_FROM`. Spaces in the app password are removed. Errors keep only the SMTP code and status, never the server's text (it can name the recipient): a wrong app password is `auth`, everything else (refused recipient, daily limit, timeout) is `other`. Trade-offs: Gmail has no idempotency key, so a retried send can arrive twice; about 500 emails a day; mail from a personal Gmail address looks less professional than the artist's domain. nodemailer 10 (7.x had a known high-severity issue) is listed in `serverExternalPackages`, so Next loads it with Node's `require` instead of bundling it. The unit tests use a fake transport and blank the Gmail variables, so no test can send real mail.
+  - **Two admins** (owner's instruction, a change to plan section 8.2, which allowed one address; the plan was updated to match on 2026-12-02). `ADMIN_EMAIL` may list several addresses separated by commas; each is trimmed and lowercased (`adminEmailList` in `lib/admin-auth.ts`). Any of them can sign in, and the per-request check accepts a session of any of them. Every address receives the artist's notifications (owner's choice of 2026-12-06; until then only the first did): `sendToAdmins` in `lib/email.ts` sends one email per address, so one refused address does not stop the others and no admin sees another's address. Each gets its own idempotency key, the base key plus 12 hex characters of the address's SHA-256, because Resend refuses a key reused for another recipient and the key must not carry the address. The sign-in link goes to the address that was typed, and the one-link-per-minute limit applies to each address separately, so one admin cannot hold back the other's link. `db:setup` creates and confirms a Supabase user for each address and still never prints them. A single address works exactly as before.
 
 - 2026-11-24, milestone 12:
   - **Photos are shrunk in the browser before upload** (owner's instruction, fixing the Netlify body limit left from milestone 11). The admin form checks the file's type from its first bytes and its size against the limit in Settings, then draws it upright on a canvas (`createImageBitmap` with the EXIF orientation) of at most 2000 px and re-encodes it, which also drops all metadata. It tries, best first: JPEG stays JPEG at quality 0.9, 0.82, 0.72, 0.6; PNG stays PNG if it fits, else WebP (keeps transparency) at 0.9 to 0.7; WebP stays WebP; JPEG is a last resort only for images with no transparent pixels; then the same at 75 % of the size, down to about 640 px. The first result of at most **3.5 MB** is sent (`UPLOAD_BUDGET_BYTES` in `lib/upload-resize.ts`): with the form around it that is under 4.5 MB, and under Netlify's 6 MB after base64. In practice a camera photo becomes 0.3 to 1.5 MB (the 8 MB test photo: 0.48 MB). Browsers that cannot write WebP (they silently return PNG) skip those steps.
@@ -528,7 +593,7 @@ Decisions the agent made that the plan does not cover. Newest first.
   - Gigs calendar event: title `PENDING · Пијано · <event type>`, with act names in Macedonian (the artist's language) and "PENDING" as in the plan. The description holds the booking code, client name, phone, guests, notes and the admin link, with Macedonian labels. Location is "venue name, venue address". It is created in the artist's timezone, with no guests and no notifications.
   - Server log lines name only what failed and the booking code, never names, emails or phone numbers. When Resend refuses a recipient because the domain is not verified, the log says so in those words.
   - The status page `/[locale]/booking/[code]` and `GET /api/bookings/[code]` are milestone 7. Until then, after a successful request the browser moves to that address and shows the "page not found" screen.
-  - `npm run email:check` sends one test email to `ADMIN_EMAIL`. `npm run booking:delete -- <CODE>` deletes one test booking by code, with any Gigs calendar event carrying its `bookingId`. It refuses to run if the Gigs calendar is also a blocking calendar.
+  - `npm run email:check` sends one test email to each `ADMIN_EMAIL` address. `npm run booking:delete -- <CODE>` deletes one test booking by code, with any Gigs calendar event carrying its `bookingId`. It refuses to run if the Gigs calendar is also a blocking calendar.
   - The live end-to-end test (`tests/e2e/booking-live.spec.ts`) runs once (desktop project), three months ahead. Both clients use `ADMIN_EMAIL`, because Resend's test mode refuses every other address, `+tag` variants included. To be two clients rather than one client sending twice, the second browser (phone width, English) asks for the same date and start 30 minutes shorter, so the gigs overlap completely. At the end, the test deletes every booking it created, found by its own client names, your address and the time it started, one code at a time.
   - Integration tests with PGlite run on one connection, so they cannot show a real deadlock. A two-connection race test runs when `TEST_DATABASE_URL` is set and is skipped otherwise. Another test checks that the function takes the lock.
 

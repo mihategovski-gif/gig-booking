@@ -29,6 +29,10 @@ export interface PublicBookingRow {
   email: string | null;
   artistMessage: string | null;
   locale: "mk" | "en";
+  /** Who cancelled a cancelled booking (section 24); null otherwise. */
+  cancelledBy: "artist" | "client" | null;
+  /** The client withdrew it while it was a pending request (section 24). */
+  withdrawn?: boolean;
 }
 
 export interface PublicBooking extends Omit<PublicBookingRow, "expiresAt"> {

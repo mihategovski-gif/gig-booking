@@ -1,7 +1,7 @@
 // Real dependencies of the enquiry service: Supabase (secret key) and Resend.
 // No Google Calendar: an enquiry never creates a calendar event.
 import "server-only";
-import { notificationEmail } from "./admin-auth";
+import { adminEmailList } from "./admin-auth";
 import { appUrl, supabaseAvailabilityData } from "./availability-data";
 import { db } from "./db";
 import { mapEnquiryRow } from "./db-mappers";
@@ -68,7 +68,7 @@ export function enquiryService(): EnquiryService {
     store: supabaseEnquiryStore,
     loadConfig: () => supabaseAvailabilityData.loadConfig(),
     sendEmail: (message) => sendEmail(message),
-    adminEmail: notificationEmail(process.env.ADMIN_EMAIL),
+    adminEmails: adminEmailList(process.env.ADMIN_EMAIL),
     appUrl: appUrl(),
   });
   return service;

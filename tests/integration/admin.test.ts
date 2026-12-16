@@ -378,7 +378,7 @@ describe.skipIf(!available)("admin actions (integration)", () => {
       const health = createCalendarHealth({
         store: sqlCalendarStatusStore(env.db),
         sendEmail: async (m) => void mailbox.push(m),
-        adminEmail: ADMIN_EMAIL,
+        adminEmails: [ADMIN_EMAIL],
         appUrl: APP_URL,
         serviceAccountEmail: SERVICE_ACCOUNT,
         now: () => clock.now,

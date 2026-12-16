@@ -79,7 +79,12 @@ export const supabaseAdminBookingStore: AdminBookingStore = {
     const at = input.now.toUTC().toISO()!;
     let query = db()
       .from("bookings")
-      .update({ status: input.to, artist_message: input.message, ...(input.setDecidedAt ? { decided_at: at } : {}) })
+      .update({
+        status: input.to,
+        artist_message: input.message,
+        ...(input.setDecidedAt ? { decided_at: at } : {}),
+        ...(input.cancelledBy ? { cancelled_by: input.cancelledBy } : {}),
+      })
       .eq("id", id)
       .in("status", input.from);
     if (input.requireLiveHold) query = query.gt("expires_at", at).gt("starts_at", at);

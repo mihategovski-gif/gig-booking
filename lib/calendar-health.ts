@@ -14,7 +14,7 @@
 import { DateTime } from "luxon";
 import type { CalendarHealth } from "./availability-service";
 import type { CalendarError } from "./calendar";
-import { describeEmailFailure, type EmailSender } from "./email";
+import { sendToAdmins, type EmailSender } from "./email";
 import { calendarAccessLostEmail } from "./email-templates";
 import type { Settings } from "./types";
 
@@ -50,8 +50,8 @@ export function calendarRole(calendarId: string | null, settings: Pick<Settings,
 export function createCalendarHealth(deps: {
   store: CalendarStatusStore;
   sendEmail: EmailSender;
-  /** Receives the alert; null skips it. */
-  adminEmail: string | null;
+  /** The ADMIN_EMAIL addresses: each receives the alert; none when empty. */
+  adminEmails: readonly string[];
   appUrl: string;
   serviceAccountEmail: string;
   now?: () => DateTime;
@@ -80,23 +80,22 @@ export function createCalendarHealth(deps: {
         log(`calendar status: could not record a ${error.kind} failure`);
         return;
       }
-      if (!send || !deps.adminEmail) return;
-      try {
-        await deps.sendEmail({
-          to: deps.adminEmail,
-          ...calendarAccessLostEmail({
-            appUrl: deps.appUrl,
-            kind: error.kind,
-            calendarId,
-            role: calendarRole(calendarId, settings),
-            serviceAccountEmail: deps.serviceAccountEmail,
-          }),
-          idempotencyKey: `calendar-access-lost-${at.toUTC().toFormat("yyyyLLddHHmm")}`,
-        });
-        log(`calendar status: ${error.kind} failure, artist emailed`);
-      } catch (e) {
-        log(describeEmailFailure("artist: calendar access lost", e));
-      }
+      if (!send || deps.adminEmails.length === 0) return;
+      const sent = await sendToAdmins(
+        deps.sendEmail,
+        deps.adminEmails,
+        calendarAccessLostEmail({
+          appUrl: deps.appUrl,
+          kind: error.kind,
+          calendarId,
+          role: calendarRole(calendarId, settings),
+          serviceAccountEmail: deps.serviceAccountEmail,
+        }),
+        `calendar-access-lost-${at.toUTC().toFormat("yyyyLLddHHmm")}`,
+        "artist: calendar access lost",
+        log,
+      );
+      if (sent > 0) log(`calendar status: ${error.kind} failure, ${sent} of ${deps.adminEmails.length} admin(s) emailed`);
     },
   };
 }

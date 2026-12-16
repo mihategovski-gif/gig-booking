@@ -65,6 +65,8 @@ function describeReport(r: JobReport): string {
       (v) => `${v.deleted.length} deleted${codes(v.deleted)} (declined, expired or cancelled, ended before ${v.cutoff.slice(0, 10)})`,
     ),
     line("6. Delete old closed enquiries", r.enquiryRetention, (v) => `${v.deleted} deleted (closed, received before ${v.cutoff.slice(0, 10)})`),
+    // A site deployed before milestone 14 does not report this step.
+    ...(r.rateLimits ? [line("Housekeeping: old rate-limit windows", r.rateLimits, (v) => `${v.deleted} deleted`)] : []),
     `  Took ${seconds} s. ${r.ok ? "Nothing failed." : "Something failed; see above."}`,
   ].join("\n");
 }

@@ -13,13 +13,15 @@ export interface AdminSettings {
 
 export interface SettingsStore {
   load(): Promise<AdminSettings>;
-  /** update_admin_settings (migrations 0005, 0006, 0009 and 0010): one transaction. */
+  /** update_admin_settings (migrations 0005, 0006, 0009, 0010 and 0012): one transaction. */
   save(input: AdminSettingsInput): Promise<void>;
 }
 
 /** Calendar IDs look like email addresses: name@gmail.com, ...@group.calendar.google.com */
 export const CALENDAR_ID = /^[^\s@,]+@[^\s@,]+\.[^\s@,]+$/;
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
+/** The contact email shown to clients (plan section 24). */
+const CONTACT_EMAIL = /^[^\s@,]+@[^\s@,]+\.[^\s@,]+$/;
 
 const halfHours = (label: string) =>
   z
@@ -75,6 +77,19 @@ export const adminSettingsSchema = z
         .array(z.object({ platform: z.string().trim().min(1, "Name the platform").max(40), url: z.union([z.literal(""), httpsUrl]) }))
         .max(12),
       serviceArea: z.string().trim().max(80),
+      clientChangeDays: int(0, 60),
+      contactEmail: z
+        .string()
+        .trim()
+        .max(200)
+        .refine((e) => e === "" || CONTACT_EMAIL.test(e), "Not an email address")
+        .transform((e) => (e === "" ? null : e)),
+      contactPhone: z
+        .string()
+        .trim()
+        .max(40)
+        .refine((p) => p === "" || p.length >= 3, "At least 3 characters")
+        .transform((p) => (p === "" ? null : p)),
     }),
     bookableHours: z
       .array(
@@ -151,6 +166,9 @@ export function toSettingsForm(s: AdminSettings) {
       gigsCalendarId: s.settings.gigsCalendarId ?? "",
       socialLinks: Object.entries(s.settings.socialLinks).map(([platform, url]) => ({ platform, url: String(url) })),
       serviceArea: s.settings.serviceArea,
+      clientChangeDays: s.settings.clientChangeDays,
+      contactEmail: s.settings.contactEmail ?? "",
+      contactPhone: s.settings.contactPhone ?? "",
     },
     bookableHours: [...s.bookableHours]
       .sort((a, b) => a.weekday - b.weekday)
@@ -195,6 +213,9 @@ export function updateSettingsArgs(input: AdminSettingsInput) {
       gigs_calendar_id: s.gigsCalendarId ?? "",
       social_links: socialLinksRecord(s.socialLinks),
       service_area: s.serviceArea,
+      client_change_days: s.clientChangeDays,
+      contact_email: s.contactEmail ?? "",
+      contact_phone: s.contactPhone ?? "",
     },
     p_hours: input.bookableHours.map((h) => ({ weekday: h.weekday, opens_at: h.opensAt, closes_at: h.closesAt, is_closed: h.isClosed })),
     p_acts: input.acts.map((a) => ({

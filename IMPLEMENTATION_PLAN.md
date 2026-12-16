@@ -72,7 +72,7 @@ There is one artist, one or more admin users (the addresses listed in `ADMIN_EMA
 | Calendar | Google Calendar API via `googleapis`, service account |
 | Dates | Luxon. Never do timezone arithmetic by hand |
 | i18n | `next-intl`, locales `mk` (default) and `en`, URL prefix `/mk` and `/en` |
-| Email | Resend, behind one `sendEmail()` function so the provider can be swapped |
+| Email | Resend, behind one `sendEmail()` function so the provider can be swapped. Optional alternative: Gmail over SMTP with an app password when `GMAIL_USER` and `GMAIL_APP_PASSWORD` are set (owner's choice while there is no verified domain) |
 | Validation | Zod on every API input |
 | Tests | Vitest (unit and integration), Playwright (one end-to-end flow) |
 | Hosting target | Netlify (the free plan permits commercial sites). Avoid features that only work on one host |
@@ -127,8 +127,9 @@ Commit a `.env.example` listing each of these with a comment.
 | `GOOGLE_SERVICE_ACCOUNT_EMAIL` | Service account identity |
 | `GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY` | Service account key |
 | `RESEND_API_KEY` | Email sending |
-| `EMAIL_FROM` | Sender address on the artist's domain |
-| `ADMIN_EMAIL` | The emails allowed into admin: one address, or several separated by commas. The first one also receives the artist's notifications |
+| `EMAIL_FROM` | Sender address on the artist's domain (with Gmail, only its display name is used) |
+| `GMAIL_USER`, `GMAIL_APP_PASSWORD` | Optional. Both set: send every email through this Gmail account instead of Resend |
+| `ADMIN_EMAIL` | The emails allowed into admin: one address, or several separated by commas. Each one also receives the artist's notifications |
 | `APP_URL` | Public base URL, used in emails |
 | `CRON_SECRET` | Shared secret for the cron route |
 
@@ -379,7 +380,7 @@ Client cancel and reschedule (section 24): `POST /api/bookings/[code]/manage-lin
 
 Every `/api/admin/*` route and every `/admin/*` page checks for a Supabase session whose email equals one of the `ADMIN_EMAIL` addresses, on the server. Anything else gets 401 or a redirect to the login page.
 
-`ADMIN_EMAIL` holds one address or several separated by commas. Split it on commas, trim and lowercase each address, drop empty entries and duplicates, and keep the order. An empty value lets nobody in. All admins have the same access. Notifications for the artist (new requests, enquiries, reviews, calendar access lost) go only to the **first** address.
+`ADMIN_EMAIL` holds one address or several separated by commas. Split it on commas, trim and lowercase each address, drop empty entries and duplicates, and keep the order. An empty value lets nobody in. All admins have the same access. Notifications for the artist (new requests, enquiries, reviews, client cancellations and changes, calendar access lost) go to **every** address, as a separate email to each, so one address the provider refuses does not stop the others and no admin sees another's address.
 
 Admin sign-in rules:
 
@@ -466,7 +467,7 @@ Details step (same page, after Continue): name, email, phone, event type, venue 
 
 ## 10. Emails
 
-Send in the booking's `locale`. Artist emails are in Macedonian and go to the first `ADMIN_EMAIL` address only. Client emails carry the contact email from settings as Reply-To when it is set. Each email is a small template with a plain-text version.
+Send in the booking's `locale`. Artist emails are in Macedonian and go to every `ADMIN_EMAIL` address, one email each, each with its own idempotency key. Client emails carry the contact email from settings as Reply-To when it is set. Each email is a small template with a plain-text version.
 
 | To | When | Contents |
 | --- | --- | --- |
@@ -598,7 +599,7 @@ Integration tests (against a real PostgreSQL database): edge cases 1, 2, 3, 5, 7
 
 Integration tests run against the test database described in section 3, never against `DATABASE_URL`. Also test the migration runner: it applies pending files in order, is a no-op when run twice, baselines a hand-applied schema, and stops on a changed checksum.
 
-Admin access tests: a login request for a non-admin email sends no email and returns the same response as one for an admin email; the email comparison ignores case and surrounding spaces; with two addresses in `ADMIN_EMAIL`, each can sign in and gets the link at its own address, the one-link-per-minute limit is counted per address, a session of either is accepted, and the whole list is not itself accepted as an address; notifications go to the first address only; every admin route returns 401 without a session and with a session for another email; the login rate limit triggers.
+Admin access tests: a login request for a non-admin email sends no email and returns the same response as one for an admin email; the email comparison ignores case and surrounding spaces; with two addresses in `ADMIN_EMAIL`, each can sign in and gets the link at its own address, the one-link-per-minute limit is counted per address, a session of either is accepted, and the whole list is not itself accepted as an address; notifications go to each address, one email each with its own idempotency key, and an address the provider refuses does not stop the others; every admin route returns 401 without a session and with a session for another email; the login rate limit triggers.
 
 Feature tests: the piano-only scope (the page address of the removed act returns 404 in both languages, the sitemap lists `/piano` as the only act page, and the availability, booking and enquiry APIs refuse the removed act's id with 400); edge cases 13 to 18; a blocked whole day converts correctly on clock-change dates; a manual gig without an email gets no review request and sends no client emails; the enquiry rate limit triggers; uploads of the wrong type or over the size limit are refused; the sitemap lists public pages in both locales and no private route; status, review and admin pages carry `noindex`; every public page has a unique title and description in each locale; client cancel and reschedule (edge cases 19 to 25, a reschedule frees the old time and blocks the new one, a withdrawn or cancelled booking frees its time, `booking_changes` rows for client and artist changes, the client and artist emails, Reply-To on client emails, and the manage-link rate limit).
 

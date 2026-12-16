@@ -95,7 +95,9 @@ test("an enquiry for a full date reaches admin, emails both sides, holds no slot
     const now = DateTime.now().setZone(ZONE);
     const target = now.plus({ months: MONTHS_AHEAD });
     const month = target.toFormat("yyyy-MM");
-    ({ date } = await freeDate(request, month, { hours: 2, acts: "piano" }, 8));
+    // 20:00 must be free too: the gig added from the enquiry later starts then, and
+    // another test's gig (or a real one) at that time would be refused, not warned about.
+    ({ date } = await freeDate(request, month, { hours: 2, acts: "piano" }, 8, (slots) => slots.some((s) => s.label.startsWith("20:00"))));
     test.info().annotations.push({ type: "date", description: date });
     eventsBefore = await gigsEventsOn(date);
 

@@ -8,7 +8,7 @@ import { pageMetadata, serviceAreaFor, siteBaseUrl, type SeoLocale } from "./seo
 import { loadSiteConfig } from "./site-data";
 
 export type SeoPage = "home" | "book" | "gallery" | "reviews" | "privacy";
-export type PrivatePage = "status" | "review";
+export type PrivatePage = "status" | "review" | "manage";
 
 const PATHS: Record<SeoPage, string> = { home: "/", book: "/book", gallery: "/gallery", reviews: "/reviews", privacy: "/privacy" };
 

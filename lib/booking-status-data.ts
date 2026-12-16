@@ -12,12 +12,15 @@ const ts = (v: unknown) => DateTime.fromISO(String(v).replace(" ", "T"), { setZo
 export async function loadPublicBooking(code: string): Promise<PublicBookingRow | null> {
   const { data, error } = await db()
     .from("bookings")
-    .select("code, status, starts_at, ends_at, expires_at, event_type, venue_name, email, artist_message, locale, booking_acts(act_id)")
+    .select("code, status, starts_at, ends_at, expires_at, event_type, venue_name, email, artist_message, locale, cancelled_by, booking_acts(act_id), booking_changes(kind)")
     .eq("code", code)
     .maybeSingle();
   if (error) throw new Error(`Could not read the booking: ${error.message}`);
   if (!data) return null;
-  const row = data as unknown as Record<string, unknown> & { booking_acts: { act_id: string }[] | null };
+  const row = data as unknown as Record<string, unknown> & {
+    booking_acts: { act_id: string }[] | null;
+    booking_changes: { kind: string }[] | null;
+  };
   return {
     code: String(row.code),
     status: String(row.status) as BookingStatus,
@@ -30,5 +33,7 @@ export async function loadPublicBooking(code: string): Promise<PublicBookingRow 
     email: row.email == null ? null : String(row.email),
     artistMessage: row.artist_message == null ? null : String(row.artist_message),
     locale: row.locale === "en" ? "en" : "mk",
+    cancelledBy: row.cancelled_by === "client" ? "client" : row.cancelled_by === "artist" ? "artist" : null,
+    withdrawn: (row.booking_changes ?? []).some((c) => c.kind === "withdraw"),
   };
 }

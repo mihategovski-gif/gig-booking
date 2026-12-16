@@ -194,6 +194,8 @@ Before launch, ask the agent for a script that deletes test bookings, reviews an
 
 ## Step 6: Put it online
 
+**The full, current steps are in [DEPLOYMENT.md](DEPLOYMENT.md)** (written in milestone 14): a separate database for the live site, sending email through Gmail until you have a domain, letting every admin receive sign-in links, every Netlify variable, and checks after the first deploy. Where this step and DEPLOYMENT.md differ, follow DEPLOYMENT.md. The short version:
+
 You can do this as early as milestone 5 to test on a real address.
 
 1. Push the code to GitHub (`git push`).

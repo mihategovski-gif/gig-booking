@@ -185,6 +185,9 @@ describe("admin API input (sections 8.2, 19, 20)", () => {
       googleEventId: "evt1",
       calendarSyncFailed: false,
       calendarMismatch: null,
+      cancelledBy: null,
+      cancelReason: null,
+      changes: [],
       blockRange: { start: utc("2027-06-12T16:30:00Z"), end: utc("2027-06-12T22:00:00Z") },
     } as AdminBooking;
     const created = await handleCreateManualGig(validGig, { createManualGig: async () => ({ ok: true, booking }) });

@@ -44,6 +44,8 @@ export const MAX_PER_TASK = 25;
 const CALENDAR_CONCURRENCY = 4;
 /** Emails at the same time during the review requests. */
 const EMAIL_CONCURRENCY = 4;
+/** Rate-limit windows are kept this long (the longest window is one hour), then deleted. */
+export const RATE_LIMIT_KEEP_HOURS = 24;
 
 export type MismatchInput = Omit<CalendarMismatch, "detectedAt">;
 
@@ -74,6 +76,8 @@ export interface CronStore extends EffectsStore {
   deleteFinishedBefore(cutoff: DateTime): Promise<string[]>;
   /** Task 6: deletes closed enquiries received before `cutoff`; returns how many. */
   deleteClosedEnquiriesBefore(cutoff: DateTime): Promise<number>;
+  /** Housekeeping: deletes rate-limit windows that started before `before` (migration 0013); returns how many. */
+  pruneRateLimits(before: DateTime): Promise<number>;
 }
 
 export type TaskResult<T> = ({ ok: true } & T) | { ok: false; error: string };
@@ -105,6 +109,8 @@ export interface JobReport {
   retention: TaskResult<{ deleted: string[]; cutoff: string }>;
   /** Task 6. Enquiries have no code, so only the number is reported. */
   enquiryRetention: TaskResult<{ deleted: number; cutoff: string }>;
+  /** Housekeeping (milestone 14): old rate-limit windows deleted. */
+  rateLimits: TaskResult<{ deleted: number }>;
 }
 
 export type JobOutcome = { status: "done"; report: JobReport } | { status: "already_running" };
@@ -393,16 +399,21 @@ export function createHourlyJob(deps: HourlyJobDeps) {
     const reviewResult = await run("review requests", (c) => reviewRequests(c, now()));
     const retentionResult = await run("retention", (c) => retention(c, now()));
     const enquiryResult = await run("enquiry retention", (c) => enquiryRetention(c, now()));
+    // Needs no settings, so it runs even when they cannot be read.
+    const rateLimitResult = await task("rate limits", async () => ({
+      deleted: await store.pruneRateLimits(now().minus({ hours: RATE_LIMIT_KEEP_HOURS })),
+    }));
     return {
       startedAt: iso(started),
       finishedAt: iso(now()),
-      ok: [expireResult, retryResult, compareResult, reviewResult, retentionResult, enquiryResult].every((r) => r.ok),
+      ok: [expireResult, retryResult, compareResult, reviewResult, retentionResult, enquiryResult, rateLimitResult].every((r) => r.ok),
       expire: expireResult,
       calendarRetry: retryResult,
       calendarCompare: compareResult,
       reviewRequests: reviewResult,
       retention: retentionResult,
       enquiryRetention: enquiryResult,
+      rateLimits: rateLimitResult,
     };
   }
 }
@@ -419,6 +430,7 @@ function failedReport(started: DateTime, finished: DateTime): JobReport {
     reviewRequests: failed,
     retention: failed,
     enquiryRetention: failed,
+    rateLimits: failed,
   };
 }
 
@@ -435,6 +447,7 @@ export function summary(r: JobReport): string {
     part("review requests", r.reviewRequests, (v) => `${v.sent.length} sent, ${v.failed.length} failed`),
     part("deleted", r.retention, (v) => `${v.deleted.length}`),
     part("closed enquiries deleted", r.enquiryRetention, (v) => `${v.deleted}`),
+    part("rate-limit windows deleted", r.rateLimits, (v) => `${v.deleted}`),
   ].join("; ") + ` (${ms} ms)`;
 }
 

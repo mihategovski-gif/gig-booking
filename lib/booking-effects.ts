@@ -9,7 +9,7 @@
 import type { AvailabilityConfig } from "./availability-service";
 import type { StoredBookingDetails } from "./bookings";
 import { toCalendarError, type CalendarWriter } from "./calendar";
-import { describeEmailFailure, type EmailSender } from "./email";
+import { describeEmailFailure, sendToAdmins, type EmailSender } from "./email";
 import { adminBookingUrl, bookingFormatter, requestExpiredEmail, type EmailContent, type TemplateContext } from "./email-templates";
 
 export interface EffectsStore {
@@ -33,7 +33,12 @@ export function createBookingEffects(deps: BookingEffectsDeps) {
   const { store, calendar, log } = deps;
 
   function templateContext(config: AvailabilityConfig): TemplateContext {
-    return { appUrl: deps.appUrl, zone: config.settings.timezone, acts: config.acts };
+    return {
+      appUrl: deps.appUrl,
+      zone: config.settings.timezone,
+      acts: config.acts,
+      contact: { email: config.settings.contactEmail, phone: config.settings.contactPhone },
+    };
   }
 
   /** Title and description of the Gigs calendar event, in Macedonian (the artist's language). */
@@ -120,6 +125,11 @@ export function createBookingEffects(deps: BookingEffectsDeps) {
     }
   }
 
+  /** Sends the artist's notification to every admin address (plan section 8.2); none when the list is empty. */
+  async function emailAdmins(purpose: string, admins: readonly string[], content: EmailContent, key: string): Promise<void> {
+    await sendToAdmins(deps.sendEmail, admins, content, key, purpose, log);
+  }
+
   /** A hold that lapsed: delete its event, tell the client (section 5). */
   async function afterExpiry(b: StoredBookingDetails, config: AvailabilityConfig): Promise<void> {
     await Promise.all([
@@ -139,7 +149,7 @@ export function createBookingEffects(deps: BookingEffectsDeps) {
     }
   }
 
-  return { templateContext, eventText, writeEvent, removeEvent, email, afterExpiry, handleExpired };
+  return { templateContext, eventText, writeEvent, removeEvent, email, emailAdmins, afterExpiry, handleExpired };
 }
 
 export type BookingEffects = ReturnType<typeof createBookingEffects>;

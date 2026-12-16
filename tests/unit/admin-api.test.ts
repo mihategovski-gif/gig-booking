@@ -46,6 +46,9 @@ function booking(overrides: Partial<AdminBooking> = {}): AdminBooking {
     googleEventId: "evt1",
     calendarSyncFailed: false,
     calendarMismatch: null,
+    cancelledBy: null,
+    cancelReason: null,
+    changes: [],
     ...overrides,
   };
 }
@@ -70,6 +73,9 @@ function settings(): AdminSettings {
       gigsCalendarId: "gigs@group.calendar.google.com",
       socialLinks: { Instagram: "https://instagram.com/a" },
       serviceArea: "Skopje",
+      clientChangeDays: 3,
+      contactEmail: null,
+      contactPhone: null,
     },
     bookableHours: [1, 2, 3, 4, 5, 6, 7].map((weekday) => ({ weekday, opensAt: "10:00:00", closesAt: "02:00:00", isClosed: false })),
     acts: ACTS,

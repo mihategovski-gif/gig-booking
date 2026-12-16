@@ -33,6 +33,24 @@ export function StatusPill({ view }: { view: BookingView }) {
   );
 }
 
+/** The booking's history (plan section 24): cancels and time changes, by the client or the artist. */
+export function BookingHistory({ lines }: { lines: string[] }) {
+  const t = useTranslations("Admin");
+  if (lines.length === 0) return null;
+  return (
+    <div className="mt-4 border-t border-divider pt-4" data-testid="booking-history">
+      <p className="text-sm text-muted">{t("changes.heading")}</p>
+      <ul className="mt-1 space-y-1 text-sm">
+        {lines.map((line, i) => (
+          <li key={i} className="break-words">
+            {line}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 export function RequestCard({ view, zone }: { view: BookingView; zone: string }) {
   const t = useTranslations("Admin");
   const router = useRouter();
@@ -130,6 +148,8 @@ export function RequestCard({ view, zone }: { view: BookingView; zone: string })
           <dd className="font-mono">{view.code}</dd>
         </div>
       </dl>
+
+      <BookingHistory lines={view.changeLines} />
 
       {actionable && (
         <div className="mt-5 border-t border-divider pt-5">

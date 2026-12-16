@@ -4,9 +4,10 @@
 import type { NextRequest } from "next/server";
 import { handleCreateBooking } from "@/lib/bookings-api";
 import { bookingService } from "@/lib/bookings-data";
-import { BOOKING_RATE_LIMIT, clientIp, createRateLimiter } from "@/lib/rate-limit";
+import { BOOKING_RATE_LIMIT, clientIp } from "@/lib/rate-limit";
+import { sharedRateLimiter } from "@/lib/rate-limit-data";
 
-const limiter = createRateLimiter(BOOKING_RATE_LIMIT);
+const limiter = sharedRateLimiter("booking", BOOKING_RATE_LIMIT);
 
 export async function POST(request: NextRequest) {
   let body: unknown;

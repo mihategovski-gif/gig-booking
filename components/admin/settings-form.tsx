@@ -1,10 +1,11 @@
 "use client";
 // Admin settings (plan sections 4 and 9.3): calendars, booking rules,
-// per-weekday hours, acts, social links, service area and the gallery's upload
-// limit and video sites, saved together.
+// per-weekday hours, acts, social links, client changes and contact details,
+// service area and the gallery's upload limit and video sites, saved together.
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useState, type ReactNode } from "react";
+import type { SettingsWarnings } from "@/lib/admin-api";
 import type { SettingsForm as Form } from "@/lib/admin-settings";
 import { VIDEO_HOSTS, type VideoHost } from "@/lib/types";
 import { alertText, btnPrimary, btnSecondary, card, input, label, sectionLabel, sendJson } from "./ui";
@@ -31,7 +32,7 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
-export function SettingsForm({ initial, weekdays }: { initial: Form; weekdays: string[] }) {
+export function SettingsForm({ initial, warnings: initialWarnings, weekdays }: { initial: Form; warnings: SettingsWarnings; weekdays: string[] }) {
   const t = useTranslations("Admin.settings");
   const router = useRouter();
   const [form, setForm] = useState<Form>(initial);
@@ -39,6 +40,7 @@ export function SettingsForm({ initial, weekdays }: { initial: Form; weekdays: s
   const [busy, setBusy] = useState(false);
   const [saved, setSaved] = useState(false);
   const [problems, setProblems] = useState<string[]>([]);
+  const [warnings, setWarnings] = useState<SettingsWarnings>(initialWarnings);
 
   const s = form.settings;
   const set = (patch: Partial<Form["settings"]>) => {
@@ -80,8 +82,10 @@ export function SettingsForm({ initial, weekdays }: { initial: Form; weekdays: s
     const reply = await sendJson("/api/admin/settings", "PUT", body);
     setBusy(false);
     if (reply.status === 200) {
-      const next = reply.body as unknown as Form;
+      const { warnings: nextWarnings, ...rest } = reply.body as unknown as Form & { warnings?: SettingsWarnings };
+      const next = rest as Form;
       setForm(next);
+      if (nextWarnings) setWarnings(nextWarnings);
       setBlockingText(next.settings.blockingCalendarIds.join("\n"));
       setSaved(true);
       router.refresh();
@@ -251,6 +255,49 @@ export function SettingsForm({ initial, weekdays }: { initial: Form; weekdays: s
           <button type="button" className={btnSecondary} onClick={() => set({ socialLinks: [...s.socialLinks, { platform: "", url: "" }] })}>
             {t("addLink")}
           </button>
+        )}
+      </Section>
+
+      <Section title={t("clientChanges")}>
+        <Field text={t("clientChangeDays")} hint={t("clientChangeDaysHint")}>
+          <input
+            name="clientChangeDays"
+            type="number"
+            min={0}
+            max={60}
+            step={1}
+            required
+            value={s.clientChangeDays}
+            onChange={(e) => set({ clientChangeDays: num(e.target.value) })}
+            className={input}
+          />
+        </Field>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field text={t("contactEmail")} hint={t("contactEmailHint")}>
+            <input
+              name="contactEmail"
+              type="email"
+              maxLength={200}
+              value={s.contactEmail}
+              onChange={(e) => set({ contactEmail: e.target.value })}
+              className={input}
+            />
+          </Field>
+          <Field text={t("contactPhone")} hint={t("contactPhoneHint")}>
+            <input
+              name="contactPhone"
+              type="tel"
+              maxLength={40}
+              value={s.contactPhone}
+              onChange={(e) => set({ contactPhone: e.target.value })}
+              className={input}
+            />
+          </Field>
+        </div>
+        {warnings.contactEmailIsAdmin && (
+          <p role="status" className={alertText} data-testid="contact-admin-warning">
+            {t("contactIsAdmin")}
+          </p>
         )}
       </Section>
 

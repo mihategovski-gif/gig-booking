@@ -1,0 +1,16 @@
+# Netlify settings (see DEPLOYMENT.md). Netlify detects Next.js and adds its
+# adapter itself; these lines only pin what would otherwise be dashboard
+# defaults.
+
+[build]
+  # Applies any new database migration (needs DATABASE_URL), then builds.
+  command = "npm run build"
+  publish = ".next"
+
+[build.environment]
+  # Next.js 16 needs Node.js 20.9 or later.
+  NODE_VERSION = "24"
+
+[functions]
+  # The hourly job's trigger (netlify/functions/hourly.mts).
+  directory = "netlify/functions"

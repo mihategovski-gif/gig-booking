@@ -9,7 +9,7 @@
 import { useTranslations } from "next-intl";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { StarIcon } from "@/components/site/stars";
-import { DISPLAY_NAME_MAX, REVIEW_BODY_MAX } from "@/lib/reviews";
+import { DISPLAY_NAME_MAX, REVIEW_BODY_MAX } from "@/lib/review-limits";
 
 type Field = "rating" | "body" | "displayName";
 type Outcome = "form" | "sent" | "used" | "invalid";

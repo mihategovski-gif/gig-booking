@@ -4,14 +4,14 @@ import { readFileSync } from "node:fs";
 import AxeBuilder from "@axe-core/playwright";
 import { expect, type Page } from "@playwright/test";
 import "../../scripts/db/env";
-import { adminEmailList, notificationEmail } from "../../lib/admin-auth";
+import { adminEmailList } from "../../lib/admin-auth";
 import { adminDb } from "../../scripts/bookings/booking-tools";
 import { OUTBOX_FILE } from "./outbox-path";
 
-/** The first ADMIN_EMAIL address: the tests sign in with it, and it receives the artist's emails. */
-export const ADMIN_EMAIL = notificationEmail(process.env.ADMIN_EMAIL) ?? "";
-/** Every ADMIN_EMAIL address. */
+/** Every ADMIN_EMAIL address; each receives the artist's emails. */
 export const ADMIN_EMAILS = adminEmailList(process.env.ADMIN_EMAIL);
+/** The first ADMIN_EMAIL address: the tests sign in with it and look for the artist's emails sent to it. */
+export const ADMIN_EMAIL = ADMIN_EMAILS[0] ?? "";
 /** Only `npm run test:e2e:real-email` sets this. */
 export const REAL_EMAIL = process.env.E2E_REAL_EMAIL === "1";
 /** Against a deployed site there is no outbox: tests that send email are skipped. */
@@ -73,6 +73,8 @@ export async function freeDate(
   month: string,
   query: { hours: number; acts: string },
   minSlots: number,
+  /** An extra condition on the day's free starts (for example: a given start is among them). */
+  accept: (slots: { start: string; end: string; label: string }[]) => boolean = () => true,
 ): Promise<{ date: string; slots: { start: string; end: string; label: string }[] }> {
   const res = await request.get(`/api/availability?month=${month}&hours=${query.hours}&acts=${query.acts}`);
   expect(res.status()).toBe(200);
@@ -82,7 +84,7 @@ export async function freeDate(
   for (const date of dates) {
     const r = await request.get(`/api/availability?date=${date}&hours=${query.hours}&acts=${query.acts}`);
     const slots = ((await r.json()) as { slots: { start: string; end: string; label: string }[] }).slots;
-    if (slots.length >= minSlots) return { date, slots };
+    if (slots.length >= minSlots && accept(slots)) return { date, slots };
   }
   throw new Error(`No date in ${month} with ${minSlots} free starts`);
 }

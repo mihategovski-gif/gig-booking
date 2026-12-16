@@ -10,7 +10,7 @@ import { GigActions } from "@/components/admin/gig-actions";
 import { card, sectionLabel } from "@/components/admin/ui";
 import { adminBookingService } from "@/lib/admin-data";
 import { requireAdminPage } from "@/lib/admin-session";
-import { adminT, bookingView, splitGigs, type BookingView } from "@/lib/admin-view";
+import { adminT, bookingView, recentClientChanges, splitGigs, type BookingView } from "@/lib/admin-view";
 import { supabaseAvailabilityData } from "@/lib/availability-data";
 import { bookingFormatter } from "@/lib/email-templates";
 
@@ -73,6 +73,13 @@ function GigTable({ title, views, zone, id }: { title: string; views: BookingVie
                       {v.code}
                       {v.source === "manual" ? ` · ${adminT("common.manual")}` : ""}
                     </span>
+                    {v.changeLines.length > 0 && (
+                      <ul className="mt-1 space-y-0.5 text-sm text-text-secondary" data-testid="booking-history">
+                        {v.changeLines.map((line, i) => (
+                          <li key={i}>{line}</li>
+                        ))}
+                      </ul>
+                    )}
                   </td>
                   <td className={`p-3 text-sm ${v.calendarSyncFailed || v.calendarMismatch ? "font-semibold text-accent-2" : "text-text-secondary"}`}>{syncLabel(v)}</td>
                   <td className="p-3">
@@ -83,6 +90,37 @@ function GigTable({ title, views, zone, id }: { title: string; views: BookingVie
             </tbody>
           </table>
         </div>
+      )}
+    </section>
+  );
+}
+
+/** Cancels and time changes clients made online in the last 30 days (plan section 24). */
+function ClientChanges({ views }: { views: BookingView[] }) {
+  return (
+    <section className="mt-10" aria-labelledby="client-changes-heading" data-testid="client-changes">
+      <h2 id="client-changes-heading" className={sectionLabel}>
+        {adminT("gigs.clientChangesHeading")}
+      </h2>
+      <p className="mt-2 max-w-3xl text-sm text-text-secondary">{adminT("gigs.clientChangesIntro")}</p>
+      {views.length === 0 ? (
+        <p className="mt-4 text-text-secondary">{adminT("gigs.clientChangesNone")}</p>
+      ) : (
+        <ul className="mt-4 space-y-3">
+          {views.map((v) => (
+            <li key={v.id} className={card} data-code={v.code}>
+              <p>
+                <span className="font-mono">{v.code}</span> · {v.statusLabel} · {v.dateLabel}, {v.timeLabel} · {v.clientName}
+                {v.phone ? ` · ${v.phone}` : ""}
+              </p>
+              <ul className="mt-1 space-y-0.5 text-sm text-text-secondary">
+                {v.changeLines.map((line, i) => (
+                  <li key={i}>{line}</li>
+                ))}
+              </ul>
+            </li>
+          ))}
+        </ul>
       )}
     </section>
   );
@@ -147,6 +185,7 @@ async function Gigs() {
           </ul>
         </div>
       )}
+      <ClientChanges views={recentClientChanges(bookings, now).map((b) => bookingView(b, ctx, now))} />
       <GigTable id="upcoming-heading" title={adminT("gigs.upcoming")} views={upcoming.map((b) => bookingView(b, ctx, now))} zone={zone} />
       <GigTable id="past-heading" title={adminT("gigs.past")} views={past.map((b) => bookingView(b, ctx, now))} zone={zone} />
     </>

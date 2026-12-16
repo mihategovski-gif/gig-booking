@@ -4,11 +4,12 @@
 // field errors; 404 when the link does not work; 409 when the gig already has
 // a review; 429 at the rate limit; 503 when the database cannot be reached.
 import type { NextRequest } from "next/server";
-import { clientIp, createRateLimiter, REVIEW_RATE_LIMIT } from "@/lib/rate-limit";
+import { clientIp, REVIEW_RATE_LIMIT } from "@/lib/rate-limit";
+import { sharedRateLimiter } from "@/lib/rate-limit-data";
 import { handleGetReviewLink, handleSubmitReview } from "@/lib/reviews-api";
 import { reviewService } from "@/lib/reviews-data";
 
-const limiter = createRateLimiter(REVIEW_RATE_LIMIT);
+const limiter = sharedRateLimiter("review", REVIEW_RATE_LIMIT);
 const headers = { "Cache-Control": "no-store", "X-Robots-Tag": "noindex" };
 
 function unavailable(what: string, error: unknown) {

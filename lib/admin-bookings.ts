@@ -43,6 +43,21 @@ export interface CalendarMismatch {
   eventEnd: DateTime | null;
 }
 
+/**
+ * One entry of a booking's history (booking_changes, migration 0012): a
+ * cancel, a withdrawn request or a time change, by the artist or the client.
+ */
+export interface BookingChange {
+  actor: "artist" | "client";
+  kind: "cancel" | "withdraw" | "reschedule";
+  oldStart: DateTime;
+  /** Time changes only. */
+  newStart: DateTime | null;
+  /** The client's reason, when they gave one. */
+  reason: string | null;
+  createdAt: DateTime;
+}
+
 /** A booking with everything admin shows. */
 export interface AdminBooking extends StoredBookingDetails {
   status: BookingStatus;
@@ -53,6 +68,12 @@ export interface AdminBooking extends StoredBookingDetails {
   artistMessage: string | null;
   calendarSyncFailed: boolean;
   calendarMismatch: CalendarMismatch | null;
+  /** Cancelled bookings: who cancelled (section 24). */
+  cancelledBy: "artist" | "client" | null;
+  /** The client's reason when they cancelled online. */
+  cancelReason: string | null;
+  /** History, oldest first. */
+  changes: BookingChange[];
 }
 
 export type ChangeTimeDbResult =
@@ -71,6 +92,8 @@ export interface DecideInput {
   requireLiveHold: boolean;
   /** Accept and decline set decided_at. */
   setDecidedAt: boolean;
+  /** Cancel only: who asked for it. The artist, or the client by phone ("At the client's request"). */
+  cancelledBy?: "artist" | "client";
 }
 
 /** A manual gig as stored by create_manual_gig (migration 0008). */
@@ -261,9 +284,13 @@ export function createAdminBookingService(deps: AdminBookingDeps) {
       return finish(id, "declined", ["pending"], "not_pending", input.message);
     },
 
-    /** pending or accepted -> cancelled, also after the gig date (section 5). */
-    async cancel(id: string, input: { message?: string | null }): Promise<AdminActionResult> {
-      return finish(id, "cancelled", ["pending", "accepted"], "not_active", input.message);
+    /**
+     * pending or accepted -> cancelled, also after the gig date (section 5).
+     * `clientRequested`: the client asked (by phone); recorded as cancelled
+     * by the client, and the email says it was cancelled at their request.
+     */
+    async cancel(id: string, input: { message?: string | null; clientRequested?: boolean }): Promise<AdminActionResult> {
+      return finish(id, "cancelled", ["pending", "accepted"], "not_active", input.message, input.clientRequested === true);
     },
 
     /**
@@ -417,19 +444,31 @@ export function createAdminBookingService(deps: AdminBookingDeps) {
     from: BookingStatus[],
     refusal: "not_pending" | "not_active",
     rawMessage: string | null | undefined,
+    clientRequested = false,
   ): Promise<AdminActionResult> {
     const b = await deps.store.get(id);
     if (!b) return { ok: false, status: 404, error: "not_found" };
     if (!from.includes(b.status)) return { ok: false, status: 409, error: refusal };
 
     const message = cleanMessage(rawMessage);
-    const done = await deps.store.decide(id, { to, from, message, now: now(), requireLiveHold: false, setDecidedAt: to === "declined" });
+    const done = await deps.store.decide(id, {
+      to,
+      from,
+      message,
+      now: now(),
+      requireLiveHold: false,
+      setDecidedAt: to === "declined",
+      ...(to === "cancelled" ? { cancelledBy: clientRequested ? ("client" as const) : ("artist" as const) } : {}),
+    });
     if (!done) return { ok: false, status: 409, error: refusal };
 
     const config = await deps.loadConfig();
     const changed = await reload(id);
     const ctx = effects.templateContext(config);
-    const content = to === "declined" ? bookingDeclinedEmail(changed, ctx, message) : bookingCancelledEmail(changed, ctx, message);
+    const content =
+      to === "declined"
+        ? bookingDeclinedEmail(changed, ctx, message)
+        : bookingCancelledEmail(changed, ctx, message, { byClient: clientRequested, withdrawn: clientRequested && b.status === "pending" });
     await Promise.all([effects.removeEvent(changed, config), effects.email(`client: ${to}`, changed.email, content, `booking-${id}-${to}`)]);
     return { ok: true, booking: await reload(id) };
   }

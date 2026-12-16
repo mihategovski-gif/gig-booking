@@ -18,8 +18,9 @@ import { DateTime } from "luxon";
 import { z } from "zod";
 import type { BookingStatus } from "./availability";
 import type { AvailabilityConfig } from "./availability-service";
-import { describeEmailFailure, type EmailSender } from "./email";
+import { describeEmailFailure, sendToAdmins, type EmailSender } from "./email";
 import { newReviewArtistEmail, type Locale } from "./email-templates";
+import { DISPLAY_NAME_MAX, REVIEW_BODY_MAX } from "./review-limits";
 import type { ActId } from "./types";
 
 // ---------------------------------------------------------------------------
@@ -28,8 +29,7 @@ import type { ActId } from "./types";
 
 /** Review requests go out this long after the gig ends (section 11, step 1). */
 export const REVIEW_REQUEST_DELAY_HOURS = 24;
-export const REVIEW_BODY_MAX = 1000;
-export const DISPLAY_NAME_MAX = 60;
+export { DISPLAY_NAME_MAX, REVIEW_BODY_MAX } from "./review-limits";
 export const REPLY_MAX = 1000;
 
 /** 32 random bytes as base64url: 43 characters. */
@@ -171,8 +171,8 @@ export interface ReviewServiceDeps {
   store: ReviewStore;
   loadConfig(): Promise<AvailabilityConfig>;
   sendEmail: EmailSender;
-  /** Receives the "new review" email; nothing is sent without it. */
-  adminEmail: string | null;
+  /** The ADMIN_EMAIL addresses: each receives the "new review" email; none when empty. */
+  adminEmails: readonly string[];
   appUrl: string;
   now?: () => DateTime;
   log?: (line: string) => void;
@@ -221,12 +221,12 @@ export function createReviewService(deps: ReviewServiceDeps) {
       const result = await deps.store.submit(hashReviewToken(token), input, now());
       if (result.result !== "created") return result;
 
-      if (deps.adminEmail) {
+      if (deps.adminEmails.length > 0) {
         try {
           const [review, config] = await Promise.all([deps.store.getForAdmin(result.id), deps.loadConfig()]);
           if (review) {
             const content = newReviewArtistEmail(review, { appUrl: deps.appUrl, zone: config.settings.timezone, acts: config.acts });
-            await deps.sendEmail({ to: deps.adminEmail, ...content, idempotencyKey: `review-${result.id}-new` });
+            await sendToAdmins(deps.sendEmail, deps.adminEmails, content, `review-${result.id}-new`, "artist: new review", log);
           }
         } catch (error) {
           log(describeEmailFailure("artist: new review", error));

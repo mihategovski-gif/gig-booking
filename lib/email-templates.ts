@@ -41,12 +41,19 @@ export interface TemplateContext {
   /** Artist's timezone. */
   zone: string;
   acts: Pick<Act, "id" | "nameMk" | "nameEn">[];
+  /**
+   * The contact details from settings (plan section 24). Client emails show
+   * them and use the email as Reply-To; empty ones are left out.
+   */
+  contact?: { email: string | null; phone: string | null };
 }
 
 export interface EmailContent {
   subject: string;
   text: string;
   html: string;
+  /** Client emails: where a reply goes (the contact email in settings). */
+  replyTo?: string;
 }
 
 // ---------------------------------------------------------------------------
@@ -121,7 +128,7 @@ type Block =
   | { kind: "link"; label: string; url: string }
   | { kind: "small"; text: string };
 
-function render(locale: Locale, subject: string, blocks: Block[]): EmailContent {
+function render(locale: Locale, subject: string, blocks: Block[], ctx?: Pick<TemplateContext, "contact">): EmailContent {
   const text = blocks
     .map((b) => {
       switch (b.kind) {
@@ -171,7 +178,22 @@ function render(locale: Locale, subject: string, blocks: Block[]): EmailContent 
     `<body style="margin:0;padding:24px 12px;background:#f3ede2;font-family:Arial,Helvetica,sans-serif;font-size:16px;color:#1a1820">` +
     `<div style="max-width:560px;margin:0 auto;background:#ffffff;border-radius:16px;padding:24px">\n${body}\n</div></body></html>`;
 
-  return { subject, text, html };
+  const replyTo = ctx?.contact?.email?.trim();
+  return replyTo ? { subject, text, html, replyTo } : { subject, text, html };
+}
+
+/** The end of every client email: the contact details when set, the signature, the automatic-message note. */
+function closing(f: Formatter, ctx: Pick<TemplateContext, "contact">): Block[] {
+  const rows: [string, string][] = [];
+  const email = ctx.contact?.email?.trim();
+  const phone = ctx.contact?.phone?.trim();
+  if (email) rows.push([f.t("Emails.common.contactEmail"), email]);
+  if (phone) rows.push([f.t("Emails.common.contactPhone"), phone]);
+  return [
+    ...(rows.length > 0 ? [{ kind: "rows", rows } as Block] : []),
+    { kind: "p", text: f.t("Emails.common.signature") },
+    { kind: "small", text: f.t("Emails.common.automatic") },
+  ];
 }
 
 function gigRows(f: Formatter, b: BookingSummary): [string, string][] {
@@ -205,9 +227,8 @@ export function requestReceivedEmail(b: BookingSummary, ctx: TemplateContext): E
     { kind: "p", text: f.t("Emails.requestReceived.answerBy", { deadline: f.dateAtTime(b.expiresAt) }) },
     { kind: "link", label: f.t("Emails.requestReceived.statusLink"), url: statusUrl(ctx.appUrl, b) },
     { kind: "p", text: f.t("Emails.requestReceived.wrongDetails") },
-    { kind: "p", text: f.t("Emails.common.signature") },
-    { kind: "small", text: f.t("Emails.common.automatic") },
-  ]);
+    ...closing(f, ctx),
+  ], ctx);
 }
 
 /** Artist (always Macedonian): new request, with everything needed to decide and a link to admin. */
@@ -240,9 +261,8 @@ export function requestExpiredEmail(b: BookingSummary, ctx: TemplateContext): Em
     { kind: "p", text: f.t("Emails.requestExpired.intro") },
     { kind: "rows", rows: gigRows(f, b) },
     { kind: "link", label: f.t("Emails.requestExpired.bookAgain"), url: `${ctx.appUrl}/${b.locale}/book` },
-    { kind: "p", text: f.t("Emails.common.signature") },
-    { kind: "small", text: f.t("Emails.common.automatic") },
-  ]);
+    ...closing(f, ctx),
+  ], ctx);
 }
 
 /** Adds the artist's message, when there is one, as its own block. */
@@ -261,9 +281,8 @@ export function bookingAcceptedEmail(b: BookingSummary, ctx: TemplateContext, me
     ...artistMessageBlocks(f, "Emails.accepted.message", message),
     { kind: "link", label: f.t("Emails.accepted.statusLink"), url: statusUrl(ctx.appUrl, b) },
     { kind: "p", text: f.t("Emails.accepted.contact") },
-    { kind: "p", text: f.t("Emails.common.signature") },
-    { kind: "small", text: f.t("Emails.common.automatic") },
-  ]);
+    ...closing(f, ctx),
+  ], ctx);
 }
 
 /** Client: the artist declined the request. */
@@ -275,23 +294,31 @@ export function bookingDeclinedEmail(b: BookingSummary, ctx: TemplateContext, me
     { kind: "rows", rows: gigRows(f, b) },
     ...artistMessageBlocks(f, "Emails.declined.message", message),
     { kind: "link", label: f.t("Emails.declined.bookAgain"), url: `${ctx.appUrl}/${b.locale}/book` },
-    { kind: "p", text: f.t("Emails.common.signature") },
-    { kind: "small", text: f.t("Emails.common.automatic") },
-  ]);
+    ...closing(f, ctx),
+  ], ctx);
 }
 
-/** Client: the artist cancelled a pending or accepted booking. */
-export function bookingCancelledEmail(b: BookingSummary, ctx: TemplateContext, message: string | null): EmailContent {
+/**
+ * Client: a pending or accepted booking was cancelled. By the artist, or at
+ * the client's request (`byClient`: online, or by phone with "At the
+ * client's request"); `withdrawn` when it was a pending request.
+ */
+export function bookingCancelledEmail(
+  b: BookingSummary,
+  ctx: TemplateContext,
+  message: string | null,
+  opts: { byClient?: boolean; withdrawn?: boolean } = {},
+): EmailContent {
   const f = bookingFormatter(b.locale, ctx);
-  return render(b.locale, f.t("Emails.cancelled.subject", { date: f.dateLong(b.start) }), [
+  const variant = opts.byClient ? (opts.withdrawn ? "withdrawnByClient" : "cancelledByClient") : "cancelled";
+  return render(b.locale, f.t(`Emails.${variant}.subject`, { date: f.dateLong(b.start) }), [
     { kind: "p", text: f.t("Emails.common.greeting", { name: b.clientName }) },
-    { kind: "p", text: f.t("Emails.cancelled.intro"), strong: true },
+    { kind: "p", text: f.t(`Emails.${variant}.intro`), strong: true },
     { kind: "rows", rows: gigRows(f, b) },
     ...artistMessageBlocks(f, "Emails.cancelled.message", message),
     { kind: "p", text: f.t("Emails.cancelled.contact") },
-    { kind: "p", text: f.t("Emails.common.signature") },
-    { kind: "small", text: f.t("Emails.common.automatic") },
-  ]);
+    ...closing(f, ctx),
+  ], ctx);
 }
 
 /**
@@ -309,22 +336,27 @@ export function manualGigConfirmationEmail(b: BookingSummary, ctx: TemplateConte
     { kind: "rows", rows },
     { kind: "link", label: f.t("Emails.manualGig.statusLink"), url: statusUrl(ctx.appUrl, b) },
     { kind: "p", text: f.t("Emails.manualGig.contact") },
-    { kind: "p", text: f.t("Emails.common.signature") },
-    { kind: "small", text: f.t("Emails.common.automatic") },
-  ]);
+    ...closing(f, ctx),
+  ], ctx);
 }
 
-/** Client: the gig moved. Shows the old and the new time; `b` already has the new times. */
+/**
+ * Client: the gig moved. Shows the old and the new time; `b` already has the
+ * new times. `byClient`: the client moved it online (section 24); then the
+ * email also says until when it can be changed again.
+ */
 export function timeChangedEmail(
   b: BookingSummary,
   ctx: TemplateContext,
   previous: { start: DateTime; end: DateTime },
+  opts: { byClient?: boolean; lastChangeDate?: string | null } = {},
 ): EmailContent {
   const f = bookingFormatter(b.locale, ctx);
   const when = (start: DateTime, end: DateTime) => `${f.dateLong(start)}, ${f.timeRange(start, end)}`;
+  const lastDay = opts.byClient && opts.lastChangeDate ? f.dateLong(DateTime.fromISO(opts.lastChangeDate, { zone: ctx.zone })) : null;
   return render(b.locale, f.t("Emails.timeChanged.subject", { date: f.dateLong(b.start) }), [
     { kind: "p", text: f.t("Emails.common.greeting", { name: b.clientName }) },
-    { kind: "p", text: f.t("Emails.timeChanged.intro"), strong: true },
+    { kind: "p", text: f.t(opts.byClient ? "Emails.timeChanged.introByClient" : "Emails.timeChanged.intro"), strong: true },
     {
       kind: "rows",
       rows: [
@@ -334,10 +366,10 @@ export function timeChangedEmail(
     },
     { kind: "rows", rows: gigRows(f, b) },
     { kind: "link", label: f.t("Emails.timeChanged.statusLink"), url: statusUrl(ctx.appUrl, b) },
+    ...(lastDay ? [{ kind: "p", text: f.t("Emails.timeChanged.changeUntil", { date: lastDay }) } as Block] : []),
     { kind: "p", text: f.t("Emails.timeChanged.contact") },
-    { kind: "p", text: f.t("Emails.common.signature") },
-    { kind: "small", text: f.t("Emails.common.automatic") },
-  ]);
+    ...closing(f, ctx),
+  ], ctx);
 }
 
 /** Client: the private review link (plan sections 10 and 11), 24 hours after the gig. */
@@ -354,9 +386,8 @@ export function reviewRequestEmail(
     { kind: "link", label: f.t("Emails.reviewRequest.link"), url: link.url },
     { kind: "p", text: f.t("Emails.reviewRequest.private", { deadline: f.dateAtTime(link.validUntil) }) },
     { kind: "p", text: f.t("Emails.reviewRequest.public") },
-    { kind: "p", text: f.t("Emails.common.signature") },
-    { kind: "small", text: f.t("Emails.common.automatic") },
-  ]);
+    ...closing(f, ctx),
+  ], ctx);
 }
 
 /** "★★★★☆ (4/5)" */
@@ -454,9 +485,8 @@ export function enquiryReceivedEmail(e: Enquiry, ctx: TemplateContext): EmailCon
     { kind: "p", text: f.t("Emails.enquiryReceived.notABooking"), strong: true },
     { kind: "rows", rows },
     { kind: "p", text: f.t("Emails.enquiryReceived.reply") },
-    { kind: "p", text: f.t("Emails.common.signature") },
-    { kind: "small", text: f.t("Emails.common.automatic") },
-  ]);
+    ...closing(f, ctx),
+  ], ctx);
 }
 
 /** Artist (Macedonian): a new enquiry, with everything needed to reply and a link to admin Enquiries. */
@@ -477,5 +507,71 @@ export function newEnquiryArtistEmail(e: Enquiry, ctx: TemplateContext): EmailCo
     { kind: "rows", rows },
     { kind: "link", label: f.t("Emails.newEnquiry.adminLink"), url: adminEnquiryUrl(ctx.appUrl, e.id) },
     { kind: "small", text: f.t("Emails.newEnquiry.adminNote") },
+  ]);
+}
+
+// ---------------------------------------------------------------------------
+// Client cancel and reschedule (plan sections 10 and 24)
+// ---------------------------------------------------------------------------
+
+/**
+ * Client: the one-time link to the manage page, sent from "Cancel or change"
+ * on the status page. Valid 60 minutes; opening it changes nothing.
+ */
+export function changeLinkEmail(b: BookingSummary, ctx: TemplateContext, link: { url: string; validUntil: DateTime }): EmailContent {
+  const f = bookingFormatter(b.locale, ctx);
+  return render(
+    b.locale,
+    f.t("Emails.changeLink.subject", { date: f.dateLong(b.start) }),
+    [
+      { kind: "p", text: f.t("Emails.common.greeting", { name: b.clientName }) },
+      { kind: "p", text: f.t("Emails.changeLink.intro") },
+      { kind: "rows", rows: gigRows(f, b) },
+      { kind: "link", label: f.t("Emails.changeLink.link"), url: link.url },
+      { kind: "p", text: f.t("Emails.changeLink.validUntil", { time: f.time(link.validUntil) }) },
+      { kind: "p", text: f.t("Emails.changeLink.notYou") },
+      ...closing(f, ctx),
+    ],
+    ctx,
+  );
+}
+
+/** Artist (Macedonian): the client cancelled their gig, or withdrew their request, online. */
+export function clientCancelledArtistEmail(
+  b: BookingSummary,
+  ctx: TemplateContext,
+  opts: { withdrawn: boolean; reason: string | null },
+): EmailContent {
+  const f = bookingFormatter("mk", ctx);
+  const rows = gigRows(f, b);
+  rows.push([f.t("Emails.common.clientName"), b.clientName], [f.t("Emails.common.phone"), b.phone ?? "–"]);
+  const key = opts.withdrawn ? "Emails.clientWithdrew" : "Emails.clientCancelled";
+  return render("mk", f.t(`${key}.subject`, { date: f.dateLong(b.start), name: b.clientName }), [
+    { kind: "p", text: f.t(`${key}.intro`), strong: true },
+    { kind: "rows", rows },
+    { kind: "rows", rows: [[f.t("Emails.clientCancelled.reason"), opts.reason ?? f.t("Emails.clientCancelled.noReason")]] },
+    { kind: "p", text: f.t("Emails.clientCancelled.calendar") },
+    { kind: "link", label: f.t("Emails.clientCancelled.adminLink"), url: adminBookingUrl(ctx.appUrl, b.code) },
+  ]);
+}
+
+/** Artist (Macedonian): the client moved their gig online. Old and new time. */
+export function clientMovedArtistEmail(b: BookingSummary, ctx: TemplateContext, previous: { start: DateTime; end: DateTime }): EmailContent {
+  const f = bookingFormatter("mk", ctx);
+  const when = (start: DateTime, end: DateTime) => `${f.dateLong(start)}, ${f.timeRange(start, end)}`;
+  const rows = gigRows(f, b);
+  rows.push([f.t("Emails.common.clientName"), b.clientName], [f.t("Emails.common.phone"), b.phone ?? "–"]);
+  return render("mk", f.t("Emails.clientMoved.subject", { date: f.dateLong(b.start), name: b.clientName }), [
+    { kind: "p", text: f.t("Emails.clientMoved.intro"), strong: true },
+    {
+      kind: "rows",
+      rows: [
+        [f.t("Emails.timeChanged.previous"), when(previous.start, previous.end)],
+        [f.t("Emails.timeChanged.new"), when(b.start, b.end)],
+      ],
+    },
+    { kind: "rows", rows },
+    { kind: "p", text: f.t("Emails.clientMoved.calendar") },
+    { kind: "link", label: f.t("Emails.clientMoved.adminLink"), url: adminBookingUrl(ctx.appUrl, b.code) },
   ]);
 }

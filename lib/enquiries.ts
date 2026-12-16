@@ -14,7 +14,7 @@
 import { DateTime } from "luxon";
 import type { AvailabilityConfig } from "./availability-service";
 import { hourOptions } from "./booking-wizard";
-import { describeEmailFailure, type EmailSender } from "./email";
+import { describeEmailFailure, sendToAdmins, type EmailSender } from "./email";
 import { enquiryReceivedEmail, newEnquiryArtistEmail, type Locale } from "./email-templates";
 import type { EnquiryRequest } from "./enquiry-request";
 import { parseIsoDate } from "./time";
@@ -71,8 +71,8 @@ export interface EnquiryServiceDeps {
   store: EnquiryStore;
   loadConfig(): Promise<AvailabilityConfig>;
   sendEmail: EmailSender;
-  /** Receives the artist's notification; null skips it. */
-  adminEmail: string | null;
+  /** The ADMIN_EMAIL addresses: each receives the artist's notification; none when empty. */
+  adminEmails: readonly string[];
   /** Public base URL, no trailing slash. */
   appUrl: string;
   now?: () => DateTime;
@@ -149,9 +149,14 @@ export function createEnquiryService(deps: EnquiryServiceDeps) {
         locale: req.locale,
       });
 
-      const ctx = { appUrl: deps.appUrl, zone: config.settings.timezone, acts: config.acts };
+      const ctx = {
+        appUrl: deps.appUrl,
+        zone: config.settings.timezone,
+        acts: config.acts,
+        contact: { email: config.settings.contactEmail, phone: config.settings.contactPhone },
+      };
       await Promise.all([
-        email("artist: new enquiry", deps.adminEmail, newEnquiryArtistEmail(enquiry, ctx), `enquiry-${enquiry.id}-artist`),
+        sendToAdmins(deps.sendEmail, deps.adminEmails, newEnquiryArtistEmail(enquiry, ctx), `enquiry-${enquiry.id}-artist`, "artist: new enquiry", log),
         email("client: enquiry received", enquiry.email, enquiryReceivedEmail(enquiry, ctx), `enquiry-${enquiry.id}-client`),
       ]);
       return { ok: true, enquiry };

@@ -42,3 +42,6 @@ supabase/.branches/
 .pnp.*
 *.tsbuildinfo
 next-env.d.ts
+
+# Emails recorded locally (EMAIL_OUTBOX_FILE)
+.local-mail/

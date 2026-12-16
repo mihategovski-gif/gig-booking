@@ -2,7 +2,8 @@
 // camelCase domain types in lib/types.ts. Pure functions.
 import { DateTime } from "luxon";
 import type { BookingStatus, Interval } from "./availability";
-import type { AdminBooking, CalendarMismatch, ChangeTimeDbResult, ManualGigDbResult, NewManualGigRow } from "./admin-bookings";
+import type { AdminBooking, BookingChange, CalendarMismatch, ChangeTimeDbResult, ManualGigDbResult, NewManualGigRow } from "./admin-bookings";
+import type { ClientBooking, ClientCancelDbResult, ClientRescheduleDbResult } from "./client-changes";
 import type { Block, OverlappingBooking } from "./blocks";
 import type { CalendarStatus } from "./calendar-health";
 import type { Enquiry, EnquiryStatus } from "./enquiries";
@@ -40,6 +41,9 @@ export function mapSettingsRow(row: Row): Settings {
     gigsCalendarId: row.gigs_calendar_id == null ? null : String(row.gigs_calendar_id),
     socialLinks: (row.social_links as Record<string, string> | null) ?? {},
     serviceArea: String(row.service_area ?? ""),
+    clientChangeDays: row.client_change_days == null ? 3 : num(row.client_change_days),
+    contactEmail: row.contact_email == null || String(row.contact_email).trim() === "" ? null : String(row.contact_email),
+    contactPhone: row.contact_phone == null || String(row.contact_phone).trim() === "" ? null : String(row.contact_phone),
   };
 }
 
@@ -167,7 +171,30 @@ export function mapAdminBookingRow(row: Row, actIds: string[]): AdminBooking {
     artistMessage: row.artist_message == null ? null : String(row.artist_message),
     calendarSyncFailed: Boolean(row.calendar_sync_failed),
     calendarMismatch: parseCalendarMismatch(row.calendar_mismatch),
+    cancelledBy: row.cancelled_by === "client" ? "client" : row.cancelled_by === "artist" ? "artist" : null,
+    cancelReason: row.cancel_reason == null ? null : String(row.cancel_reason),
+    changes: parseBookingChanges(row.booking_changes),
   };
+}
+
+/** booking_changes rows (nested select or json_agg), oldest first. Unknown shapes are skipped. */
+export function parseBookingChanges(value: unknown): BookingChange[] {
+  const list = (typeof value === "string" ? JSON.parse(value) : value) as Record<string, unknown>[] | null;
+  if (!Array.isArray(list)) return [];
+  const ts = (x: unknown) => {
+    if (x == null) return null;
+    const dt = x instanceof Date ? DateTime.fromJSDate(x) : DateTime.fromISO(String(x).replace(" ", "T"), { setZone: true });
+    return dt.isValid ? dt.toUTC() : null;
+  };
+  const out: BookingChange[] = [];
+  for (const c of list) {
+    const oldStart = ts(c.old_starts_at);
+    const createdAt = ts(c.created_at);
+    if ((c.actor !== "artist" && c.actor !== "client") || !oldStart || !createdAt) continue;
+    if (c.kind !== "cancel" && c.kind !== "withdraw" && c.kind !== "reschedule") continue;
+    out.push({ actor: c.actor, kind: c.kind, oldStart, newStart: ts(c.new_starts_at), reason: c.reason == null ? null : String(c.reason), createdAt });
+  }
+  return out.sort((a, b) => a.createdAt.toMillis() - b.createdAt.toMillis());
 }
 
 /** bookings.calendar_mismatch (jsonb, migration 0006). Unknown shapes read as null. */
@@ -193,7 +220,8 @@ export function calendarMismatchJson(m: CalendarMismatch | null): Record<string,
 /** Columns admin reads, for Supabase selects. */
 export const ADMIN_BOOKING_COLUMNS =
   "id, code, source, status, locale, starts_at, ends_at, block_range, expires_at, event_type, venue_name, venue_address, " +
-  "client_name, email, phone, guests, notes, artist_message, decided_at, google_event_id, calendar_sync_failed, calendar_mismatch, created_at";
+  "client_name, email, phone, guests, notes, artist_message, decided_at, google_event_id, calendar_sync_failed, calendar_mismatch, created_at, " +
+  "cancelled_by, cancel_reason, booking_changes(actor, kind, old_starts_at, new_starts_at, reason, created_at)";
 
 /** The jsonb returned by change_booking_time (migration 0005). */
 export function parseChangeTimeResult(value: unknown): ChangeTimeDbResult {
@@ -469,4 +497,72 @@ export function galleryColumns(row: NewGalleryRow | GalleryPatch): Record<string
     out[map[key]] = typeof value === "string" && (key === "captionMk" || key === "captionEn") ? value.trim() : value;
   }
   return out;
+}
+
+// ---------------------------------------------------------------------------
+// Client cancel and reschedule (milestone 13)
+// ---------------------------------------------------------------------------
+
+/** Columns the client's actions read, for Supabase selects. */
+export const CLIENT_BOOKING_COLUMNS =
+  "id, code, status, locale, starts_at, ends_at, expires_at, event_type, venue_name, venue_address, client_name, email, phone, " +
+  "guests, notes, artist_message, google_event_id, cancelled_by, manage_token_hash, manage_token_expires_at";
+
+/** A bookings row (plus its act ids) to what the client's actions need. */
+export function mapClientBookingRow(row: Row, actIds: string[]): ClientBooking {
+  const base = mapBookingDetailsRow(row, actIds);
+  const expires = row.manage_token_expires_at;
+  const expiresAt =
+    expires == null
+      ? null
+      : (expires instanceof Date ? DateTime.fromJSDate(expires) : DateTime.fromISO(String(expires).replace(" ", "T"), { setZone: true })).toUTC();
+  return {
+    ...base,
+    status: String(row.status) as BookingStatus,
+    artistMessage: row.artist_message == null ? null : String(row.artist_message),
+    cancelledBy: row.cancelled_by === "client" ? "client" : row.cancelled_by === "artist" ? "artist" : null,
+    withdrawn: parseBookingChanges(row.booking_changes).some((c) => c.kind === "withdraw"),
+    manageTokenHash: row.manage_token_hash == null ? null : String(row.manage_token_hash),
+    manageTokenExpiresAt: expiresAt && expiresAt.isValid ? expiresAt : null,
+  };
+}
+
+const jsonValue = (value: unknown) => (typeof value === "string" ? JSON.parse(value) : value) as Record<string, unknown> | null;
+
+/** The jsonb returned by client_cancel_booking (migration 0012). */
+export function parseClientCancelResult(value: unknown): ClientCancelDbResult {
+  const v = jsonValue(value);
+  switch (v?.result) {
+    case "cancelled":
+    case "withdrawn":
+    case "invalid_link":
+    case "not_changeable":
+    case "too_late":
+    case "not_found":
+      return { result: v.result };
+    default:
+      throw new Error("Unexpected result from client_cancel_booking");
+  }
+}
+
+/** The jsonb returned by client_reschedule_booking (migration 0012). */
+export function parseClientRescheduleResult(value: unknown): ClientRescheduleDbResult {
+  const v = jsonValue(value);
+  const expired = Array.isArray(v?.expired) ? v.expired.map(String) : [];
+  const ts = (x: unknown) => DateTime.fromISO(String(x).replace(" ", "T"), { setZone: true }).toUTC();
+  switch (v?.result) {
+    case "changed":
+      return { result: "changed", oldStart: ts(v.old_starts_at), oldEnd: ts(v.old_ends_at), expired };
+    case "slot_taken":
+      return { result: "slot_taken", clashCode: v.clash_code == null ? null : String(v.clash_code), expired };
+    case "invalid_link":
+    case "not_changeable":
+    case "too_late":
+    case "too_soon":
+    case "invalid":
+    case "not_found":
+      return { result: v.result };
+    default:
+      throw new Error("Unexpected result from client_reschedule_booking");
+  }
 }

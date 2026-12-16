@@ -29,7 +29,7 @@ export async function handleCreateEnquiry(
   if (typeof raw.website === "string" && raw.website.trim() !== "") return { status: 201, body: { ok: true } };
 
   // 2. Rate limit per IP.
-  if (!deps.limiter.hit(input.ip)) return { status: 429, body: { error: "rate_limited" } };
+  if (!(await deps.limiter.hit(input.ip))) return { status: 429, body: { error: "rate_limited" } };
 
   const parsed = enquiryRequestSchema.safeParse(raw);
   if (!parsed.success) {

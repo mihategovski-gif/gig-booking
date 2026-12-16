@@ -22,6 +22,7 @@ function report(ok = true): JobReport {
     reviewRequests: { ok: true, sent: ["BBBBBBBBBB"], failed: [], more: false },
     retention: { ok: true, deleted: [], cutoff: "2026-06-01T10:00:00Z" },
     enquiryRetention: { ok: true, deleted: 0, cutoff: "2026-06-01T10:00:00Z" },
+    rateLimits: { ok: true, deleted: 3 },
   };
 }
 
@@ -86,7 +87,7 @@ describe("handleCronRequest", () => {
 
 describe("summary", () => {
   it("is one line of counts, with failures named", () => {
-    expect(summary(report())).toBe("expired 1; calendar retried 0 fixed, 0 still failing; calendar compared 0 flagged, 0 cleared, 0 still flagged; review requests 1 sent, 0 failed; deleted 0; closed enquiries deleted 0 (2000 ms)");
+    expect(summary(report())).toBe("expired 1; calendar retried 0 fixed, 0 still failing; calendar compared 0 flagged, 0 cleared, 0 still flagged; review requests 1 sent, 0 failed; deleted 0; closed enquiries deleted 0; rate-limit windows deleted 3 (2000 ms)");
     expect(summary(report(false))).toContain("calendar compared FAILED (calendar: permission)");
   });
 });
@@ -123,6 +124,9 @@ function booking(id: string, overrides: Partial<AdminBooking> = {}): AdminBookin
     googleEventId: `evt-${id}`,
     calendarSyncFailed: false,
     calendarMismatch: null,
+    cancelledBy: null,
+    cancelReason: null,
+    changes: [],
     ...overrides,
   };
 }

@@ -23,6 +23,7 @@ export function GigActions({ view, zone }: { view: BookingView; zone: string }) 
   const [error, setError] = useState<string | null>(null);
   const [conflicts, setConflicts] = useState<Conflict[]>([]);
   const [message, setMessage] = useState("");
+  const [clientRequested, setClientRequested] = useState(false);
 
   function open(dialog: HTMLDialogElement | null) {
     setError(null);
@@ -70,7 +71,7 @@ export function GigActions({ view, zone }: { view: BookingView; zone: string }) 
   async function cancel() {
     setBusy(true);
     setError(null);
-    const reply = await sendJson(`/api/admin/bookings/${view.id}/cancel`, "POST", { message: message.trim() || null });
+    const reply = await sendJson(`/api/admin/bookings/${view.id}/cancel`, "POST", { message: message.trim() || null, clientRequested });
     setBusy(false);
     if (reply.status === 200) {
       cancelRef.current?.close();
@@ -153,6 +154,19 @@ export function GigActions({ view, zone }: { view: BookingView; zone: string }) 
         <label className={`${label} mt-4`}>
           {t("requests.message")}
           <textarea value={message} maxLength={1000} rows={3} onChange={(e) => setMessage(e.target.value)} className={input} />
+        </label>
+        <label className="mt-4 flex items-start gap-3">
+          <input
+            type="checkbox"
+            checked={clientRequested}
+            onChange={(e) => setClientRequested(e.target.checked)}
+            className="mt-1 size-5 accent-accent"
+            data-testid="client-requested"
+          />
+          <span>
+            {t("gigs.clientRequested")}
+            <span className="block text-sm text-muted">{t("gigs.clientRequestedHint")}</span>
+          </span>
         </label>
         {errorBlock}
         <div className="mt-6 flex flex-wrap gap-3">

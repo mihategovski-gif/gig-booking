@@ -30,6 +30,9 @@ const config: AvailabilityConfig = {
     gigsCalendarId: "gigs@group.calendar.google.com",
     socialLinks: {},
     serviceArea: "",
+    clientChangeDays: 3,
+    contactEmail: null,
+    contactPhone: null,
   },
   bookableHours: [],
   acts: [

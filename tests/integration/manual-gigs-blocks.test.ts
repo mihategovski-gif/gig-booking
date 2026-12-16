@@ -324,6 +324,7 @@ describe.skipIf(!available)("manual gigs and blocked dates (integration)", () =>
           email: b.email,
           artistMessage: b.artistMessage,
           locale: b.locale,
+          cancelledBy: b.cancelledBy,
         },
         DateTime.utc(),
       );

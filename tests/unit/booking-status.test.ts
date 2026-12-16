@@ -20,6 +20,7 @@ function row(overrides: Partial<PublicBookingRow> = {}): PublicBookingRow {
     email: "ana@example.com",
     artistMessage: null,
     locale: "en",
+    cancelledBy: null,
     ...overrides,
   };
 }

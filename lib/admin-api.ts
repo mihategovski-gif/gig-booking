@@ -6,7 +6,7 @@ import { z } from "zod";
 import type { BookingStatus } from "./availability";
 import type { ApiResult } from "./availability-api";
 import type { AdminActionResult, AdminBooking, AdminBookingService } from "./admin-bookings";
-import { adminSettingsSchema, toSettingsForm, type SettingsStore } from "./admin-settings";
+import { adminSettingsSchema, toSettingsForm, type AdminSettings, type SettingsStore } from "./admin-settings";
 import { BOOKING_LIMITS } from "./booking-request";
 import type { BlockDetails, BlockService } from "./blocks";
 
@@ -49,6 +49,16 @@ export function adminBookingJson(b: AdminBooking) {
           eventEnd: iso(b.calendarMismatch.eventEnd),
         }
       : null,
+    cancelledBy: b.cancelledBy,
+    cancelReason: b.cancelReason,
+    changes: b.changes.map((c) => ({
+      actor: c.actor,
+      kind: c.kind,
+      oldStart: iso(c.oldStart),
+      newStart: iso(c.newStart),
+      reason: c.reason,
+      createdAt: iso(c.createdAt),
+    })),
   };
 }
 
@@ -78,6 +88,8 @@ const message = z.string().max(1000, "At most 1,000 characters").nullish();
 
 export const acceptSchema = z.object({ message, force: z.boolean().optional() });
 export const decisionSchema = z.object({ message });
+/** Cancel: `clientRequested` when the client asked for it, e.g. by phone (plan section 24). */
+export const cancelSchema = decisionSchema.extend({ clientRequested: z.boolean().optional() });
 export const changeTimeSchema = z.object({
   start: z.iso.datetime({ offset: true, message: "Must be an ISO 8601 date and time" }),
   hours: z
@@ -178,7 +190,7 @@ export async function handleBookingAction(
       return p.success ? actionResponse(await service.decline(id, p.data)) : invalid(p.error);
     }
     case "cancel": {
-      const p = decisionSchema.safeParse(input);
+      const p = cancelSchema.safeParse(input);
       return p.success ? actionResponse(await service.cancel(id, p.data)) : invalid(p.error);
     }
     case "change-time": {
@@ -261,17 +273,33 @@ export async function handleDeleteBlock(id: string, service: Pick<BlockService, 
   return result.ok ? { status: 200, body: { ok: true } } : { status: 404, body: { error: "not_found" } };
 }
 
-export async function handleGetSettings(store: Pick<SettingsStore, "load">): Promise<ApiResult> {
-  return { status: 200, body: toSettingsForm(await store.load()) };
+/**
+ * Warnings shown with the settings. The contact email is shown to clients, so
+ * it should not be an address that can sign in to admin (plan section 24).
+ * Only a yes or no leaves the server, never the ADMIN_EMAIL addresses.
+ */
+export function settingsWarnings(s: AdminSettings, isAdminEmail: (email: string) => boolean = () => false) {
+  return { contactEmailIsAdmin: s.settings.contactEmail !== null && isAdminEmail(s.settings.contactEmail) };
+}
+
+export type SettingsWarnings = ReturnType<typeof settingsWarnings>;
+
+export async function handleGetSettings(
+  store: Pick<SettingsStore, "load">,
+  isAdminEmail?: (email: string) => boolean,
+): Promise<ApiResult> {
+  const settings = await store.load();
+  return { status: 200, body: { ...toSettingsForm(settings), warnings: settingsWarnings(settings, isAdminEmail) } };
 }
 
 export async function handlePutSettings(
   body: unknown,
-  deps: { store: SettingsStore; afterSave?: () => void },
+  deps: { store: SettingsStore; afterSave?: () => void; isAdminEmail?: (email: string) => boolean },
 ): Promise<ApiResult> {
   const parsed = adminSettingsSchema.safeParse(body);
   if (!parsed.success) return invalid(parsed.error);
   await deps.store.save(parsed.data);
   deps.afterSave?.();
-  return { status: 200, body: toSettingsForm(await deps.store.load()) };
+  const settings = await deps.store.load();
+  return { status: 200, body: { ...toSettingsForm(settings), warnings: settingsWarnings(settings, deps.isAdminEmail) } };
 }

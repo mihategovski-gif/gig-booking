@@ -2,6 +2,8 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import { SettingsForm } from "@/components/admin/settings-form";
+import { settingsWarnings } from "@/lib/admin-api";
+import { isAdminEmail } from "@/lib/admin-auth";
 import { supabaseSettingsStore } from "@/lib/admin-data";
 import { toSettingsForm } from "@/lib/admin-settings";
 import { requireAdminPage } from "@/lib/admin-session";
@@ -26,5 +28,6 @@ async function Settings() {
   const settings = await supabaseSettingsStore.load();
   const names = mk.Calendar.weekdaysLong as Record<string, string>;
   const weekdays = [1, 2, 3, 4, 5, 6, 7].map((d) => names[String(d)]);
-  return <SettingsForm initial={toSettingsForm(settings)} weekdays={weekdays} />;
+  const warnings = settingsWarnings(settings, (email) => isAdminEmail(email, process.env.ADMIN_EMAIL));
+  return <SettingsForm initial={toSettingsForm(settings)} warnings={warnings} weekdays={weekdays} />;
 }

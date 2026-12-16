@@ -42,6 +42,9 @@ export function e2eConfig(realEmail: boolean) {
           timeout: 120_000,
           env: {
             EMAIL_OUTBOX_FILE: realEmail ? "" : OUTBOX_FILE,
+            // Per-server limits, fresh for each run: test runs in the same hour
+            // must not use up each other's allowance in the database's count.
+            RATE_LIMITS_IN_MEMORY: "1",
             CRON_SECRET: cronSecret,
           },
         },

@@ -56,7 +56,7 @@ export async function handleSubmitReview(
   // Honeypot: a fake success, so bots learn nothing. Nothing is stored or sent.
   if (typeof raw.website === "string" && raw.website.trim() !== "") return { status: 201, body: { ok: true } };
 
-  if (!deps.limiter.hit(input.ip)) return { status: 429, body: { error: "rate_limited" } };
+  if (!(await deps.limiter.hit(input.ip))) return { status: 429, body: { error: "rate_limited" } };
 
   const parsed = reviewSubmissionSchema.safeParse(raw);
   if (!parsed.success) {

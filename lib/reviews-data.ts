@@ -1,6 +1,6 @@
 // Real dependencies of the reviews: Supabase (secret key) and Resend.
 import "server-only";
-import { notificationEmail } from "./admin-auth";
+import { adminEmailList } from "./admin-auth";
 import { cache } from "react";
 import type { DateTime } from "luxon";
 import { appUrl, supabaseAvailabilityData } from "./availability-data";
@@ -120,7 +120,7 @@ export function reviewService(): ReviewService {
     store: supabaseReviewStore,
     loadConfig: () => supabaseAvailabilityData.loadConfig(),
     sendEmail: (message) => sendEmail(message),
-    adminEmail: notificationEmail(process.env.ADMIN_EMAIL),
+    adminEmails: adminEmailList(process.env.ADMIN_EMAIL),
     appUrl: appUrl(),
   });
   return service;

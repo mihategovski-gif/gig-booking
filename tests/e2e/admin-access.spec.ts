@@ -27,6 +27,9 @@ for (const pagePath of ["/admin", "/admin/gigs", "/admin/settings"]) {
 }
 
 test("every admin API route answers 401 without a session or with a made-up one", async ({ request }) => {
+  // About 100 requests in a row, and the dev server compiles each route on its
+  // first request: alone this takes about 25 s, more next to the other workers.
+  test.setTimeout(120_000);
   const routes = adminRoutes().filter((r) => r !== "/api/admin/login");
   expect(routes.length).toBeGreaterThanOrEqual(7);
   const fake = "eyJhbGciOiJIUzI1NiJ9.eyJlbWFpbCI6Im5vYm9keUBleGFtcGxlLmNvbSJ9.c2ln";

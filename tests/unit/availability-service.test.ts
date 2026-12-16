@@ -34,6 +34,9 @@ function config(overrides: Partial<AvailabilityConfig["settings"]> = {}): Availa
       gigsCalendarId: "gigs@group.calendar.google.com",
       socialLinks: {},
       serviceArea: "",
+      clientChangeDays: 3,
+      contactEmail: null,
+      contactPhone: null,
       ...overrides,
     },
     bookableHours: [1, 2, 3, 4, 5, 6, 7].map((weekday) => ({

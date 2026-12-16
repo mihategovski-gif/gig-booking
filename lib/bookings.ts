@@ -119,8 +119,8 @@ export interface BookingServiceDeps {
   sendEmail: EmailSender;
   /** Public base URL, no trailing slash. */
   appUrl: string;
-  /** Receives the artist's notifications; null skips them. */
-  adminEmail: string | null;
+  /** The ADMIN_EMAIL addresses: each receives the artist's notifications; none when empty. */
+  adminEmails: readonly string[];
   now?: () => DateTime;
   newCode?: () => string;
   /** Server log. Never given personal data. */
@@ -237,7 +237,7 @@ export function createBookingService(deps: BookingServiceDeps) {
       const ctx = effects.templateContext(config);
       await Promise.all([
         effects.writeEvent(booking, config, false),
-        effects.email("artist: new request", deps.adminEmail, newRequestArtistEmail(booking, ctx), `booking-${booking.id}-artist-new`),
+        effects.emailAdmins("artist: new request", deps.adminEmails, newRequestArtistEmail(booking, ctx), `booking-${booking.id}-artist-new`),
         effects.email("client: request received", booking.email, requestReceivedEmail(booking, ctx), `booking-${booking.id}-client-received`),
         expiredWork,
       ]);

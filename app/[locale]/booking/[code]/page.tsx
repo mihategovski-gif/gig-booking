@@ -3,6 +3,10 @@
 // venue), the artist's message, and the email address used with a line on what
 // to do if it is wrong (edge case 10). Private: noindex. Anyone with the code
 // sees only what GET /api/bookings/[code] returns.
+//
+// While the client may still change the booking online, "Cancel or change"
+// emails them a one-time link to the manage page (plan section 24); after the
+// deadline the page gives the contact details instead.
 import type { Metadata } from "next";
 import { DateTime } from "luxon";
 import { hasLocale } from "next-intl";
@@ -10,13 +14,16 @@ import { getTranslations, setRequestLocale } from "next-intl/server";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
 import { Suspense, type ReactNode } from "react";
+import { ChangeRequest } from "@/components/booking/change-request";
 import { SiteFooter } from "@/components/site-footer";
+import { ContactDetails } from "@/components/site/contact-details";
 import { SiteHeader } from "@/components/site-header";
 import { Link } from "@/i18n/navigation";
 import { routing, type Locale } from "@/i18n/routing";
 import type { BookingStatus } from "@/lib/availability";
 import { normaliseCode, publicBooking, type PublicBooking } from "@/lib/booking-status";
 import { loadPublicBooking } from "@/lib/booking-status-data";
+import { CHANGE_LINK_MINUTES, clientOptions } from "@/lib/client-changes";
 import { bookingFormatter } from "@/lib/email-templates";
 import { privatePageMetadata } from "@/lib/seo-metadata";
 import { loadSiteConfig } from "@/lib/site-data";
@@ -84,13 +91,22 @@ async function StatusContent({ locale, code: rawCode }: { locale: Locale; code: 
 
   const f = bookingFormatter(locale, { zone: config.settings.timezone, acts: config.acts });
   const status = booking.status;
+  // A booking the client cancelled, or a request they withdrew, says so.
+  const wording = status === "cancelled" && booking.cancelledBy === "client" ? (booking.withdrawn ? "withdrawn" : "cancelledByClient") : status;
+  const options = clientOptions(
+    { status, start: booking.start, expiresAt: booking.answerBy ?? booking.start, email: booking.email },
+    DateTime.utc(),
+    config.settings,
+  );
+  const lastDate = options.lastChangeDate ? f.dateLong(DateTime.fromISO(options.lastChangeDate, { zone: config.settings.timezone })) : null;
+  const contact = { email: config.settings.contactEmail, phone: config.settings.contactPhone };
 
   return (
     <>
       <p className="mt-10 text-xs font-semibold uppercase tracking-[0.2em] text-accent">{t("label")}</p>
-      <h1 className="mt-3 font-display text-3xl leading-tight sm:text-5xl">{t(`heading.${status}`)}</h1>
+      <h1 className="mt-3 font-display text-3xl leading-tight sm:text-5xl">{t(`heading.${wording}`)}</h1>
       <p className="mt-4 max-w-2xl text-lg text-text-secondary">
-        {t(`intro.${status}`, { deadline: booking.answerBy ? f.dateAtTime(booking.answerBy) : "" })}
+        {t(`intro.${wording}`, { deadline: booking.answerBy ? f.dateAtTime(booking.answerBy) : "" })}
       </p>
       {status === "pending" && <p className="mt-2 max-w-2xl font-semibold">{t("notConfirmed")}</p>}
 
@@ -144,8 +160,26 @@ async function StatusContent({ locale, code: rawCode }: { locale: Locale; code: 
           </p>
         )}
         <p>{t("wrongEmail")}</p>
+        <ContactDetails locale={locale} {...contact} />
         {(status === "pending" || status === "accepted") && <p>{t("keepLink")}</p>}
       </div>
+
+      {booking.email && (options.canCancel || options.canWithdraw) && (
+        <ChangeRequest
+          code={booking.code}
+          email={booking.email}
+          mode={options.canCancel ? "accepted" : "pending"}
+          lastDate={lastDate}
+          minutes={CHANGE_LINK_MINUTES}
+        />
+      )}
+      {status === "accepted" && booking.email && !options.canCancel && booking.start > DateTime.utc() && lastDate && (
+        <section className="mt-8 max-w-2xl rounded-card border border-divider p-6" data-testid="change-too-late">
+          <h2 className="font-display text-2xl">{t("change.heading")}</h2>
+          <p className="mt-2 text-text-secondary">{t("change.tooLate", { date: lastDate })}</p>
+          <ContactDetails locale={locale} {...contact} className="mt-3 text-text-secondary" />
+        </section>
+      )}
 
       {(status === "declined" || status === "expired" || status === "cancelled") && (
         <Link href="/book" className="mt-8 inline-flex min-h-12 items-center rounded-button bg-accent px-6 font-semibold text-bg hover:brightness-110">

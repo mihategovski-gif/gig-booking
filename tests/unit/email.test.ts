@@ -1,6 +1,6 @@
 import { DateTime } from "luxon";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { classifyResendError, describeEmailFailure, EmailError, sendEmail } from "@/lib/email";
+import { classifyResendError, describeEmailFailure, EmailError, gmailConfig, sendEmail, type MailTransport } from "@/lib/email";
 import {
   escapeHtml,
   newRequestArtistEmail,
@@ -90,14 +90,16 @@ describe("email templates", () => {
 });
 
 describe("sendEmail (Resend)", () => {
-  const saved = { key: process.env.RESEND_API_KEY, from: process.env.EMAIL_FROM };
   beforeEach(() => {
-    process.env.RESEND_API_KEY = "re_test_key";
-    process.env.EMAIL_FROM = "Bookings <onboarding@resend.dev>";
+    vi.stubEnv("RESEND_API_KEY", "re_test_key");
+    vi.stubEnv("EMAIL_FROM", "Bookings <onboarding@resend.dev>");
+    // Gmail settings from .env.local must not turn these into real SMTP sends.
+    vi.stubEnv("GMAIL_USER", "");
+    vi.stubEnv("GMAIL_APP_PASSWORD", "");
+    vi.stubEnv("EMAIL_OUTBOX_FILE", "");
   });
   afterEach(() => {
-    process.env.RESEND_API_KEY = saved.key;
-    process.env.EMAIL_FROM = saved.from;
+    vi.unstubAllEnvs();
   });
 
   const message = { to: "ana@example.com", subject: "S", text: "T", html: "<p>T</p>", idempotencyKey: "booking-1-x" };
@@ -142,7 +144,124 @@ describe("sendEmail (Resend)", () => {
       throw new TypeError("fetch failed");
     };
     await expect(sendEmail(message, offline as unknown as typeof fetch)).rejects.toMatchObject({ kind: "other" });
-    delete process.env.RESEND_API_KEY;
+    vi.stubEnv("RESEND_API_KEY", "");
     await expect(sendEmail(message, offline as unknown as typeof fetch)).rejects.toMatchObject({ kind: "not_configured" });
+  });
+});
+
+describe("sendEmail (Gmail)", () => {
+  beforeEach(() => {
+    vi.stubEnv("GMAIL_USER", "artist.bookings@gmail.com");
+    vi.stubEnv("GMAIL_APP_PASSWORD", "abcd efgh ijkl mnop"); // as Google shows it, with spaces
+    vi.stubEnv("EMAIL_FROM", "Bookings <onboarding@resend.dev>");
+    vi.stubEnv("RESEND_API_KEY", "re_test_key");
+    vi.stubEnv("EMAIL_OUTBOX_FILE", "");
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  const message = {
+    to: "ana@example.com",
+    subject: "S",
+    text: "T",
+    html: "<p>T</p>",
+    replyTo: "contact@example.com",
+    idempotencyKey: "booking-1-x",
+  };
+
+  /** A fake SMTP transport that records what it was given. */
+  function fakeTransport(fail?: unknown) {
+    const sent: Parameters<MailTransport["sendMail"]>[0][] = [];
+    const transport: MailTransport = {
+      async sendMail(mail) {
+        if (fail) throw fail;
+        sent.push(mail);
+        return {};
+      },
+    };
+    return { sent, transport };
+  }
+
+  it("is used when GMAIL_USER and GMAIL_APP_PASSWORD are both set; the password loses its spaces", () => {
+    expect(gmailConfig()).toEqual({ user: "artist.bookings@gmail.com", pass: "abcdefghijklmnop" });
+    vi.stubEnv("GMAIL_APP_PASSWORD", "  ");
+    expect(gmailConfig()).toBeNull();
+    vi.stubEnv("GMAIL_APP_PASSWORD", "abcdefghijklmnop");
+    vi.stubEnv("GMAIL_USER", "");
+    expect(gmailConfig()).toBeNull();
+  });
+
+  it("sends through Gmail, never Resend, from the Gmail address with EMAIL_FROM's display name", async () => {
+    const fetchImpl = vi.fn();
+    const { sent, transport } = fakeTransport();
+    await sendEmail(message, fetchImpl as unknown as typeof fetch, transport);
+    expect(fetchImpl).not.toHaveBeenCalled();
+    expect(sent).toEqual([
+      {
+        from: { name: "Bookings", address: "artist.bookings@gmail.com" },
+        to: "ana@example.com",
+        subject: "S",
+        text: "T",
+        html: "<p>T</p>",
+        replyTo: "contact@example.com",
+      },
+    ]);
+  });
+
+  it("uses the bare Gmail address when EMAIL_FROM has no display name or is empty", async () => {
+    for (const from of ["onboarding@resend.dev", ""]) {
+      vi.stubEnv("EMAIL_FROM", from);
+      const { sent, transport } = fakeTransport();
+      await sendEmail({ ...message, replyTo: undefined }, fetch, transport);
+      expect(sent[0].from).toBe("artist.bookings@gmail.com");
+      expect(sent[0]).not.toHaveProperty("replyTo");
+    }
+  });
+
+  it("works without RESEND_API_KEY", async () => {
+    vi.stubEnv("RESEND_API_KEY", "");
+    const { sent, transport } = fakeTransport();
+    await sendEmail(message, fetch, transport);
+    expect(sent).toHaveLength(1);
+  });
+
+  it("a wrong app password is an auth error; nothing in the error names the recipient or the password", async () => {
+    const smtpError = Object.assign(new Error("Invalid login: 535-5.7.8 Username and Password not accepted for ana@example.com"), {
+      code: "EAUTH",
+      responseCode: 535,
+    });
+    const error = await sendEmail(message, fetch, fakeTransport(smtpError).transport).catch((e) => e);
+    expect(error).toBeInstanceOf(EmailError);
+    expect(error.kind).toBe("auth");
+    expect(error.message).toMatch(/Gmail/);
+    for (const secret of ["ana@example.com", "abcdefghijklmnop", "abcd efgh"]) expect(error.message).not.toContain(secret);
+    expect(describeEmailFailure("client: accepted", error)).not.toContain("ana@example.com");
+  });
+
+  it("other SMTP failures (refused recipient, daily limit, timeout) are 'other', without the address", async () => {
+    for (const smtpError of [
+      Object.assign(new Error("Can't send mail - all recipients were rejected: 550 5.1.1 ana@example.com"), { code: "EENVELOPE", responseCode: 550 }),
+      Object.assign(new Error("550 5.4.5 Daily user sending limit exceeded"), { code: "EMESSAGE", responseCode: 550 }),
+      Object.assign(new Error("Connection timeout"), { code: "ETIMEDOUT" }),
+      new Error("boom"),
+    ]) {
+      const error = await sendEmail(message, fetch, fakeTransport(smtpError).transport).catch((e) => e);
+      expect(error).toBeInstanceOf(EmailError);
+      expect(error.kind).toBe("other");
+      expect(error.message).not.toContain("ana@example.com");
+    }
+  });
+
+  it("the test outbox still comes first", async () => {
+    const dir = await import("node:os").then((os) => os.tmpdir());
+    const file = `${dir}/gig-booking-outbox-${process.pid}-${Date.now()}.jsonl`;
+    vi.stubEnv("EMAIL_OUTBOX_FILE", file);
+    const { sent, transport } = fakeTransport();
+    await sendEmail(message, fetch, transport);
+    expect(sent).toHaveLength(0);
+    const { readFile, rm } = await import("node:fs/promises");
+    expect(JSON.parse((await readFile(file, "utf8")).trim()).to).toBe("ana@example.com");
+    await rm(file);
   });
 });

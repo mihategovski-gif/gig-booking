@@ -38,10 +38,41 @@ export interface BookingView extends AdminBookingJson {
   /** Pending only: "истекува за 2 д 5 ч", or "рокот помина". */
   expiryLabel: string | null;
   holdLive: boolean;
+  /** The booking's history (section 24), oldest first, as lines for admin. */
+  changeLines: string[];
   /** Local date (YYYY-MM-DD), start time (HH:mm) and length in hours, for the Change time form. */
   localDate: string;
   localStart: string;
   hours: number;
+}
+
+/** "Откажано", or who cancelled when it was the client (section 24). */
+function statusLabel(b: AdminBooking): string {
+  if (b.status === "cancelled" && b.cancelledBy === "client") {
+    const last = b.changes.filter((c) => c.kind !== "reschedule").at(-1);
+    return adminT(last?.kind === "withdraw" ? "status.withdrawnByClient" : "status.cancelledByClient");
+  }
+  return adminT(`status.${b.status}`);
+}
+
+/** One line per history entry: when, who, what; with the client's reason when there is one. */
+function changeLines(b: AdminBooking, f: ReturnType<typeof bookingFormatter>): string[] {
+  const at = (dt: DateTime) => `${f.dateLong(dt)}, ${f.time(dt)}`;
+  const lines: string[] = [];
+  for (const c of b.changes) {
+    const values = { when: f.dateAtTime(c.createdAt), from: at(c.oldStart), to: c.newStart ? at(c.newStart) : "" };
+    lines.push(adminT(`changes.${c.kind}_${c.actor}`, values));
+    if (c.reason) lines.push(adminT("changes.reason", { reason: c.reason }));
+  }
+  return lines;
+}
+
+/** Bookings with a change by the client in the last `days` days, the latest change first (Gigs page). */
+export function recentClientChanges(bookings: AdminBooking[], now: DateTime, days = 30): AdminBooking[] {
+  const since = now.minus({ days });
+  const latest = (b: AdminBooking) =>
+    Math.max(0, ...b.changes.filter((c) => c.actor === "client" && c.createdAt >= since).map((c) => c.createdAt.toMillis()));
+  return bookings.filter((b) => latest(b) > 0).sort((a, b) => latest(b) - latest(a));
 }
 
 export function bookingView(b: AdminBooking, ctx: { zone: string; acts: Pick<Act, "id" | "nameMk" | "nameEn">[] }, now: DateTime): BookingView {
@@ -54,8 +85,9 @@ export function bookingView(b: AdminBooking, ctx: { zone: string; acts: Pick<Act
     timeLabel: f.timeRange(b.start, b.end),
     lengthLabel: f.hours(b.start, b.end),
     actsLabel: f.acts(b.actIds),
-    statusLabel: adminT(`status.${b.status}`),
+    statusLabel: statusLabel(b),
     receivedLabel: f.dateAtTime(b.createdAt),
+    changeLines: changeLines(b, f),
     expiryLabel:
       b.status !== "pending"
         ? null

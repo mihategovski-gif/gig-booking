@@ -43,7 +43,11 @@ import {
   mapSettingsRow,
   parseInsertResult,
   parseTstzRange,
+  mapClientBookingRow,
+  parseClientCancelResult,
+  parseClientRescheduleResult,
 } from "@/lib/db-mappers";
+import { createClientChangeService, type ClientChangeStore } from "@/lib/client-changes";
 import type { EmailMessage } from "@/lib/email";
 import { createReviewService, type PublicReviewStore, type ReviewStore } from "@/lib/reviews";
 import { migrate, type SqlClient } from "../../scripts/db/migrator";
@@ -73,12 +77,12 @@ export function sqlAvailabilityData(db: SqlClient): AvailabilityData {
       return { settings: mapSettingsRow(s.rows[0]), bookableHours: h.rows.map(mapBookableHoursRow), acts: a.rows.map(mapActRow) };
     },
     async loadBookings(r) {
-      const { rows } = await db.query<{ status: StoredBooking["status"]; expires_at: unknown; block_range: string }>(
-        `select status, expires_at, block_range::text as block_range from bookings
+      const { rows } = await db.query<{ id: string; status: StoredBooking["status"]; expires_at: unknown; block_range: string }>(
+        `select id::text as id, status, expires_at, block_range::text as block_range from bookings
           where status in ('pending', 'accepted') and block_range && $1::tstzrange`,
         [range(r)],
       );
-      return rows.map((row) => ({ status: row.status, expiresAt: toUtc(row.expires_at), blockRange: parseTstzRange(row.block_range) }));
+      return rows.map((row) => ({ id: row.id, status: row.status, expiresAt: toUtc(row.expires_at), blockRange: parseTstzRange(row.block_range) }));
     },
     async loadBlockedPeriods(r) {
       const { rows } = await db.query<{ starts_at: unknown; ends_at: unknown }>(
@@ -130,8 +134,15 @@ export function sqlBookingStore(db: SqlClient): BookingStore {
   };
 }
 
+/** A booking's history as json, like Supabase's nested select of booking_changes. */
+const CHANGES_JSON = `(select coalesce(json_agg(json_build_object(
+           'actor', c.actor, 'kind', c.kind, 'old_starts_at', c.old_starts_at, 'new_starts_at', c.new_starts_at,
+           'reason', c.reason, 'created_at', c.created_at) order by c.created_at), '[]'::json)
+         from booking_changes c where c.booking_id = b.id) as booking_changes`;
+
 const ADMIN_SELECT = `select b.*, b.block_range::text as block_range,
-         coalesce((select array_agg(act_id order by act_id) from booking_acts where booking_id = b.id), '{}') as act_ids
+         coalesce((select array_agg(act_id order by act_id) from booking_acts where booking_id = b.id), '{}') as act_ids,
+         ${CHANGES_JSON}
     from bookings b`;
 
 /** The admin store of lib/admin-data.ts, on the test database. */
@@ -157,11 +168,12 @@ export function sqlAdminBookingStore(db: SqlClient): AdminBookingStore {
       const { rows } = await db.query(
         `update bookings
             set status = $2::booking_status, artist_message = $3,
-                decided_at = case when $4 then $5::timestamptz else decided_at end
+                decided_at = case when $4 then $5::timestamptz else decided_at end,
+                cancelled_by = coalesce($8, cancelled_by)
           where id = $1 and status::text = any($6::text[])
             and (not $7 or (expires_at > $5::timestamptz and starts_at > $5::timestamptz))
           returning id`,
-        [id, input.to, input.message, input.setDecidedAt, at, input.from, input.requireLiveHold],
+        [id, input.to, input.message, input.setDecidedAt, at, input.from, input.requireLiveHold, input.cancelledBy ?? null],
       );
       return rows.length === 1;
     },
@@ -194,6 +206,45 @@ export function sqlAdminBookingStore(db: SqlClient): AdminBookingStore {
         [`[${range.start.toUTC().toISO()},${range.end.toUTC().toISO()})`, now.toUTC().toISO()],
       );
       return rows[0]?.code ?? null;
+    },
+  };
+}
+
+/** The client-change store of lib/client-changes-data.ts, on the test database. */
+export function sqlClientChangeStore(db: SqlClient): ClientChangeStore {
+  const base = sqlBookingStore(db);
+  const iso = (dt: DateTime) => dt.toUTC().toISO();
+  return {
+    getBookings: base.getBookings,
+    setCalendarEvent: base.setCalendarEvent,
+    markCalendarSyncFailed: base.markCalendarSyncFailed,
+    async getByCode(code) {
+      const { rows } = await db.query<Record<string, unknown>>(
+        `select b.*, coalesce((select array_agg(act_id order by act_id) from booking_acts where booking_id = b.id), '{}') as act_ids,
+                ${CHANGES_JSON}
+           from bookings b where b.code = $1`,
+        [code],
+      );
+      return rows[0] ? mapClientBookingRow(rows[0], rows[0].act_ids as string[]) : null;
+    },
+    async issueToken(id, hash, expiresAt, notBefore) {
+      const { rows } = await db.query<{ r: boolean }>("select issue_manage_token($1, $2, $3, $4) as r", [id, hash, iso(expiresAt), iso(notBefore)]);
+      return rows[0].r === true;
+    },
+    async cancel(id, hash, reason, now) {
+      const { rows } = await db.query<{ r: unknown }>("select client_cancel_booking($1, $2, $3, $4) as r", [id, hash, reason, iso(now)]);
+      return parseClientCancelResult(rows[0].r);
+    },
+    async reschedule(id, hash, start, end, blockRange, now) {
+      const { rows } = await db.query<{ r: unknown }>("select client_reschedule_booking($1, $2, $3, $4, $5::tstzrange, $6) as r", [
+        id,
+        hash,
+        iso(start),
+        iso(end),
+        `[${iso(blockRange.start)},${iso(blockRange.end)})`,
+        iso(now),
+      ]);
+      return parseClientRescheduleResult(rows[0].r);
     },
   };
 }
@@ -347,6 +398,10 @@ export function sqlCronStore(db: SqlClient): CronStore {
     async deleteClosedEnquiriesBefore(cutoff) {
       const { rows } = await db.query("delete from enquiries where status = 'closed' and created_at < $1 returning id", [cutoff.toUTC().toISO()]);
       return rows.length;
+    },
+    async pruneRateLimits(before) {
+      const { rows } = await db.query<{ n: number }>("select prune_rate_limits($1) as n", [before.toUTC().toISO()]);
+      return Number(rows[0].n);
     },
   };
 }
@@ -529,7 +584,9 @@ export class FakeCalendar implements CalendarReader, CalendarWriter, GigsEventLi
   }
 }
 
-export async function bookingEnv(t: TestDb, options: { now?: () => DateTime } = {}) {
+export async function bookingEnv(t: TestDb, options: { now?: () => DateTime; adminEmails?: string[] } = {}) {
+  /** The ADMIN_EMAIL addresses: every one receives the artist's notifications. */
+  const adminEmails = options.adminEmails ?? [ADMIN_EMAIL];
   await migrate(t.db, MIGRATIONS, { schema: t.schema });
   await t.db.query("update settings set gigs_calendar_id = $1, blocking_calendar_ids = $2::text[]", [GIGS_CALENDAR, [BLOCKING_CALENDAR]]);
 
@@ -539,15 +596,17 @@ export async function bookingEnv(t: TestDb, options: { now?: () => DateTime } = 
   const mailbox: EmailMessage[] = [];
   const logs: string[] = [];
   let failEmails = false;
+  /** Addresses the fake provider refuses, like Resend before the domain is verified. */
+  const refused = new Set<string>();
   const sendEmail = async (message: EmailMessage) => {
-    if (failEmails) throw new Error("mail down");
+    if (failEmails || refused.has(message.to)) throw new Error("mail down");
     mailbox.push(message);
   };
   const calendarStatus = sqlCalendarStatusStore(t.db);
   const health = createCalendarHealth({
     store: calendarStatus,
     sendEmail,
-    adminEmail: ADMIN_EMAIL,
+    adminEmails,
     appUrl: APP_URL,
     serviceAccountEmail: SERVICE_ACCOUNT,
     now: options.now,
@@ -561,7 +620,7 @@ export async function bookingEnv(t: TestDb, options: { now?: () => DateTime } = 
     calendar,
     sendEmail,
     appUrl: APP_URL,
-    adminEmail: ADMIN_EMAIL,
+    adminEmails,
     now: options.now,
     log: (line) => logs.push(line),
   });
@@ -570,7 +629,7 @@ export async function bookingEnv(t: TestDb, options: { now?: () => DateTime } = 
     store: enquiryStore,
     loadConfig: () => data.loadConfig(),
     sendEmail,
-    adminEmail: ADMIN_EMAIL,
+    adminEmails,
     appUrl: APP_URL,
     now: options.now,
     log: (line) => logs.push(line),
@@ -619,8 +678,21 @@ export async function bookingEnv(t: TestDb, options: { now?: () => DateTime } = 
     store: reviewStore,
     loadConfig: () => data.loadConfig(),
     sendEmail,
-    adminEmail: ADMIN_EMAIL,
+    adminEmails,
     appUrl: APP_URL,
+    now: options.now,
+    log: (line) => logs.push(line),
+  });
+
+  const clientStore = sqlClientChangeStore(t.db);
+  const clientChanges = createClientChangeService({
+    store: clientStore,
+    availability,
+    loadConfig: () => data.loadConfig(),
+    calendar,
+    sendEmail,
+    appUrl: APP_URL,
+    adminEmails,
     now: options.now,
     log: (line) => logs.push(line),
   });
@@ -629,6 +701,8 @@ export async function bookingEnv(t: TestDb, options: { now?: () => DateTime } = 
     db: t.db,
     data,
     job,
+    clientChanges,
+    clientStore,
     reviews,
     reviewStore,
     publicReviews: sqlPublicReviewStore(t.db),
@@ -652,6 +726,10 @@ export async function bookingEnv(t: TestDb, options: { now?: () => DateTime } = 
     cacheClears: () => cacheClears,
     failEmails(on: boolean) {
       failEmails = on;
+    },
+    /** The fake provider refuses this address from now on. */
+    refuseEmailsTo(address: string) {
+      refused.add(address);
     },
     async booking(code: string) {
       const { rows } = await t.db.query<Record<string, unknown>>(
