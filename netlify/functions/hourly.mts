@@ -5,7 +5,7 @@
 // repeated hour does no harm.
 //
 // Needs APP_URL and CRON_SECRET in the Netlify environment variables
-// (milestone 13). Logs only the HTTP status, never the secret or the report.
+// (DEPLOYMENT.md, milestone 14). Logs only the HTTP status, never the secret or the report.
 
 export default async function hourly(): Promise<void> {
   const base = (process.env.APP_URL || process.env.URL || "").trim().replace(/\/+$/, "");

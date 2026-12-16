@@ -1,6 +1,6 @@
 # Build guide
 
-For the owner. This takes you from this folder to a live booking site in seven steps: you set up the tools and accounts, your coding agent writes the code from `IMPLEMENTATION_PLAN.md`, and you check each milestone before it moves on. Expect about an hour of setup, then 15 to 25 hours of supervised building across the 13 milestones.
+For the owner. This takes you from this folder to a live booking site in seven steps: you set up the tools and accounts, your coding agent writes the code from `IMPLEMENTATION_PLAN.md`, and you check each milestone before it moves on. Expect about an hour of setup, then 15 to 25 hours of supervised building across the 14 milestones.
 
 Track where you are in `PROGRESS.md`.
 

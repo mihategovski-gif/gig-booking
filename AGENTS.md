@@ -1,6 +1,6 @@
 # Instructions for coding agents
 
-This repository will hold a gig booking website for one musician (piano only). Nothing is built yet.
+This repository holds a gig booking website for one musician (piano only). Milestones 1 to 13 are built; see `PROGRESS.md` for the current state.
 
 ## Source of truth
 
